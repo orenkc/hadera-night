@@ -224,7 +224,7 @@ for g, c, n, _ in main:
 servT = unary_union([serv, serv.buffer(.6).intersection(unary_union([lots, walk]))]); pathT = unary_union([paths, paths.buffer(.6).intersection(unary_union([lots, walk]))])
 base = WORLD.difference(unary_union([asph.buffer(-.02), serv.buffer(-.6), walk.buffer(-.6), lots.buffer(-.6), paths.buffer(-.6), water] + [i.buffer(-.02) for i in small + medians]))
 # ---------------------------------------------------------------- pavement walking lines, bus stops, signals
-big = unary_union([Polygon(p.exterior, [i for i in p.interiors if Polygon(i).area > 1500]) for p in polys(asph_main)])
+big = unary_union([Polygon(p.exterior, [i for i in p.interiors if Polygon(i).area > 1500 and not Polygon(i).buffer(-7).is_empty]) for p in polys(asph_main)])      # medians are not pavements
 wl = big.buffer(2.35, quad_segs=6).boundary.intersection(PLAY.buffer(-6)).difference(B.buffer(.55)).difference(unary_union([Point(t[0], t[1]).buffer(.5) for t in trees]))
 wlines = [R(l.simplify(.12).coords) for l in lines(linemerge(wl) if wl.geom_type == 'MultiLineString' else wl) if l.length > 14]
 edge = big.boundary; stops = []
