@@ -1,0 +1,90 @@
+// Static city lighting. Hundreds of lamps/signs are binned into a 2D grid and evaluated per fragment
+// (diffuse + GGX) straight from data textures, so the same code runs on WebGPU and on the WebGL2 fallback.
+import * as THREE from 'three/webgpu';
+import { smoothstep } from './ss.js';
+import { Fn, vec2, vec3, vec4, float, int, ivec2, Loop, If, Break, textureLoad, texture, positionWorld, cameraPosition, normalWorld, diffuseColor, roughness, metalness, uniform, mix, max, min, dot, normalize, exp, clamp } from 'three/tsl';
+
+const PER_CELL = 8, CELL = 6;
+
+export class CityLights {
+  constructor(bounds) {
+    [this.x0, this.z0, this.x1, this.z1] = bounds;
+    this.list = [];
+    this.nx = Math.ceil((this.x1 - this.x0) / CELL); this.nz = Math.ceil((this.z1 - this.z0) / CELL);
+  }
+  /** color: linear THREE.Color, power: candela-ish, size: emitter radius (m), dir: aim for shaded lamps */
+  add({ pos, color, power, radius, size = .15, dir = null, haze = 1, lamp = false }) {
+    const l = { pos, color, power, radius, size, dir, haze, lamp, weight: 1, id: this.list.length };
+    this.list.push(l); return l;
+  }
+  bake() {
+    const n = this.list.length, W = Math.max(n, 1);
+    this.data = new Float32Array(W * 3 * 4);
+    this.list.forEach((l, i) => {
+      this.data.set([l.pos.x, l.pos.y, l.pos.z, l.radius], i * 4);
+      this.data.set([l.color.r * l.power, l.color.g * l.power, l.color.b * l.power, l.size], (W + i) * 4);
+      this.data.set(l.dir ? [l.dir.x, l.dir.y, l.dir.z, 1] : [0, -1, 0, 0], (2 * W + i) * 4);
+    });
+    const tex = (d, w, h, linear) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, linear ? THREE.HalfFloatType : THREE.FloatType); t.minFilter = t.magFilter = linear ? THREE.LinearFilter : THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
+    this.lightTex = tex(this.data, W, 3);
+    const { nx, nz } = this, g = new Float32Array(nx * PER_CELL * nz).fill(-1), amb = new Uint16Array(nx * nz * 4), H = THREE.DataUtils.toHalfFloat;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const cx = this.x0 + (i + .5) * CELL, cz = this.z0 + (j + .5) * CELL, c = [], a = [0, 0, 0];
+      for (const l of this.list) {
+        const dx = l.pos.x - cx, dz = l.pos.z - cz, d = Math.hypot(dx, dz);
+        if (d < l.radius + CELL * .75) c.push([l.power / (Math.max(0, d - 2) ** 2 + 12), l.id]);
+        if (d < 60) { const k = l.power / (d * d + 90) * Math.max(0, 1 - d / 60); a[0] += l.color.r * k; a[1] += l.color.g * k; a[2] += l.color.b * k; }
+      }
+      c.sort((p, q) => q[0] - p[0]);
+      for (let k = 0; k < Math.min(PER_CELL, c.length); k++) g[(j * nx + i) * PER_CELL + k] = c[k][1];
+      amb.set([H(a[0]), H(a[1]), H(a[2]), H(1)], (j * nx + i) * 4);
+    }
+    { const t = this.gridTex = new THREE.DataTexture(g, nx * PER_CELL, nz, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; } this.ambTex = tex(amb, nx, nz, true);
+    this.ambient = uniform(.03);
+    return this;
+  }
+  /** weights let shadow-casting spotlights take over the lamps nearest the rider without double lighting */
+  setWeights(lamps) {
+    const W = this.list.length; let dirty = false;
+    for (const l of lamps) { const o = (W + l.id) * 4, k = l.power * l.weight; if (Math.abs(this.data[o + 1] - l.color.g * k) > 1e-4) { this.data[o] = l.color.r * k; this.data[o + 1] = l.color.g * k; this.data[o + 2] = l.color.b * k; dirty = true; } }
+    if (dirty) this.lightTex.needsUpdate = true;
+  }
+  /** emissive term to add on any standard material. wrap softens foliage; spec scales highlights */
+  node({ wrap = 0, spec = 1, ao = 1, back = 0, cap = 0 } = {}) {
+    const { x0, z0, nx, nz } = this;
+    return Fn(() => {
+      const P = positionWorld, N = normalize(normalWorld), V = normalize(cameraPosition.sub(P));
+      const alb = diffuseColor.rgb.mul(float(1).sub(metalness)), F0 = mix(vec3(.04), diffuseColor.rgb, metalness);
+      const rel = P.xz.sub(vec2(x0, z0)).div(CELL).toVar();
+      const cell = ivec2(clamp(rel, vec2(0), vec2(nx - 1, nz - 1))).toVar();
+      const sum = vec3(0).toVar(), nv = max(dot(N, V), 1e-3).toVar(), r = max(roughness, .06).toVar();
+      Loop({ start: int(0), end: int(PER_CELL), type: 'int' }, ({ i }) => {
+        const id = textureLoad(this.gridTex, ivec2(cell.x.mul(PER_CELL).add(i), cell.y)).r.toVar();
+        If(id.lessThan(0), () => { Break(); });
+        {
+          const ix = int(id.add(.5)), a = textureLoad(this.lightTex, ivec2(ix, 0)).toVar(), b = textureLoad(this.lightTex, ivec2(ix, 1)).toVar(), c = textureLoad(this.lightTex, ivec2(ix, 2)).toVar();
+          const D = a.xyz.sub(P), d2 = dot(D, D).toVar(), d = d2.sqrt().toVar(), L = D.div(d).toVar();
+          const fall = clamp(float(1).sub(d.div(a.w).pow(4)), 0, 1).pow(2).div(d2.add(b.w.mul(b.w)).add(.05));
+          const ca = dot(L.negate(), c.xyz), cone = mix(float(1), smoothstep(.16, .74, ca).mul(.975).add(.025), c.w.equal(1).select(1, 0));
+          const E = b.rgb.mul(fall).mul(cone).toVar(); if (cap) E.divAssign(max(E.x, max(E.y, E.z)).div(cap).max(1)); const nl0 = dot(N, L), nl = max(nl0, 0).toVar();
+          const dif = wrap ? clamp(nl0.add(wrap).div(1 + wrap), 0, 1).add(back ? clamp(nl0.negate(), 0, 1).mul(back) : 0) : nl;
+          const out = alb.mul(dif).mul(1 / Math.PI).toVar();
+          if (spec) {
+            const Hh = normalize(L.add(V)), nh = max(dot(N, Hh), 0), al = r.mul(r).toVar(), al2 = clamp(al.add(b.w.div(d).mul(.35)), 0, 1).toVar(), q = al2.mul(al2).toVar();
+            const den = nh.mul(nh).mul(q.sub(1)).add(1), Dg = q.div(den.mul(den).mul(Math.PI)).mul(al.div(al2).pow(2));
+            const k = al.mul(.5), G = float(.25).div(max(nl.mul(float(1).sub(k)).add(k).mul(nv.mul(float(1).sub(k)).add(k)), 1e-3));
+            const F = F0.add(vec3(1).sub(F0).mul(float(1).sub(max(dot(V, Hh), 0)).pow(5)));
+            out.addAssign(F.mul(min(Dg.mul(G), 24)).mul(nl).mul(spec));
+          }
+          sum.addAssign(out.mul(E));
+        }
+      });
+      // one-bounce glow: blurred local light energy, fading with height
+      const am = texture(this.ambTex, P.xz.sub(vec2(x0, z0)).div(vec2(nx * CELL, nz * CELL))).rgb;
+      const hf = exp(P.y.max(0).mul(-.1)).mul(N.y.mul(-.22).add(.78));
+      sum.addAssign(am.mul(alb).mul(hf).mul(this.ambient));
+      sum.addAssign(alb.mul(vec3(.0075, .0105, .019)).mul(N.y.mul(.4).add(.6)));      // overcast night sky
+      return sum.mul(ao);
+    })();
+  }
+}

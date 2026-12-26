@@ -1,0 +1,26 @@
+{
+  "name": "hadera-night",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tools/test/ride.mjs",
+    "shots": "node tools/test/shots.mjs"
+  },
+  "dependencies": {
+    "@fontsource/heebo": "^6.0.0",
+    "@fontsource/karantina": "^6.0.0",
+    "@fontsource/rubik": "^6.0.0",
+    "@fontsource/secular-one": "^6.0.0",
+    "@fontsource/suez-one": "^6.0.0",
+    "@fontsource/varela-round": "^6.0.0",
+    "opentype.js": "^2.0.2",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

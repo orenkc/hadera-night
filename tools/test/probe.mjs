@@ -1,0 +1,2 @@
+// node tools/test/probe.mjs "<js expression using G>" [--gl] [--q=high]
+import { open } from './lib.mjs'; const g = await open({ w: 480, h: 270, q: process.argv.find(a => a.startsWith('--q='))?.slice(4) || 'low', dpr: .5, webgl: process.argv.includes('--gl') }); console.log(await g.p.evaluate(s => { const G = window.__game; return Promise.resolve(eval(s)).then(v => JSON.stringify(v)); }, process.argv[2]).catch(e => e.message.slice(0, 600))); [...new Set(g.log)].slice(0, 6).forEach(l => console.log(l.slice(0, 400))); await g.close(); process.exit(0);

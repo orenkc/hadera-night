@@ -1,0 +1,177 @@
+import * as THREE from 'three/webgpu';
+import { smoothstep } from './ss.js';
+import { Fn, vec2, vec3, vec4, float, int, texture, uv, attribute, positionWorld, positionLocal, normalWorld, normalLocal, cameraPosition, cameraViewMatrix, reflector, screenUV, screenCoordinate, interleavedGradientNoise, mix, max, min, abs, sign, dot, normalize, clamp, fract, floor, sin, cos, exp, pow, hash, normalMap, triplanarTexture, uniform, time, Loop, If, vertexColor, frontFacing, cross, step, reflect, faceDirection, instanceIndex, varying } from 'three/tsl';
+
+export const LAYER_GROUND = 1, LAYER_NOREFLECT = 2, LAYER_REFLECT = 3;
+const TL = new THREE.TextureLoader(), loadT = u => TL.loadAsync(u);
+export const TEX = {};
+export async function loadTextures(slots, aniso, base = './textures/') {
+  await Promise.all(slots.map(async s => {
+    const [c, n, r] = await Promise.all(['c', 'n', 'r'].map(k => loadT(`${base}${s}_${k}.webp`)));
+    c.colorSpace = THREE.SRGBColorSpace;
+    for (const t of [c, n, r]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; }
+    TEX[s] = { c, n, r };
+  }));
+  const [lc, ln] = await Promise.all([loadT(base + 'leaf/leaf_color.webp'), loadT(base + 'leaf/leaf_normal.webp')]);
+  lc.colorSpace = THREE.SRGBColorSpace; lc.anisotropy = ln.anisotropy = aniso; lc.flipY = ln.flipY = false; TEX.leaf = { c: lc, n: ln };
+  TEX.noise = noiseTexture();
+}
+function noiseTexture(N = 256) {           // 4 independent tileable fbm channels
+  const d = new Uint8Array(N * N * 4); let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let ch = 0; ch < 4; ch++) {
+    const a = new Float32Array(N * N); let w = 1, tot = 0;
+    for (let o = 0, f = 4; o < 6; o++, f *= 2, w *= .52) {
+      const g = Array.from({ length: f * f }, rnd), S = t => t * t * (3 - 2 * t); tot += w;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const u = x / N * f, v = y / N * f, i = u | 0, j = v | 0, fu = S(u - i), fv = S(v - j), G = (p, q) => g[(q % f) * f + p % f];
+        a[y * N + x] += w * ((G(i, j) * (1 - fu) + G(i + 1, j) * fu) * (1 - fv) + (G(i, j + 1) * (1 - fu) + G(i + 1, j + 1) * fu) * fv);
+      }
+    }
+    for (let i = 0; i < N * N; i++) d[i * 4 + ch] = Math.max(0, Math.min(255, ((a[i] / tot - .5) * 1.9 + .5) * 255));
+  }
+  const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+const nz = (p, s) => texture(TEX.noise, p.mul(s));
+const toView = n => normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
+
+export function makeMaterials(lights, opts) {
+  const M = {}, city = o => lights.node(o);
+  // ------------------------------------------------ planar reflection shared by every ground surface
+  const plane = new THREE.Object3D(); plane.rotation.x = -Math.PI / 2; plane.position.y = .012; M.reflectorTarget = plane;
+  const refl = reflector({ target: plane, resolutionScale: opts.reflScale, generateMipmaps: true, bounces: false });
+  const base = refl.reflector, gv = base.getVirtualCamera.bind(base);
+  base.getVirtualCamera = cam => { const v = gv(cam); v.layers.set(0); v.layers.enable(LAYER_REFLECT); return v; };
+  M.wet = uniform(1);
+  const reflection = (rough, N, strength = 1) => Fn(() => {
+    // rough wet surfaces stretch reflections toward the viewer: smear along screen Y, a little along X
+    const suv = vec2(screenUV.x.oneMinus(), screenUV.y), dist = cameraPosition.sub(positionWorld).length();
+    const j = interleavedGradientNoise(screenCoordinate.xy).sub(.5), d = vec2(N.x, N.z).mul(.09).div(dist.mul(.08).add(1));
+    const V = normalize(cameraPosition.sub(positionWorld)), nv = max(V.y, .02);
+    const span = rough.mul(rough).mul(.95).add(rough.mul(.05)), n = opts.reflTaps, s = vec3(0).toVar();
+    const lod = clamp(rough.mul(7.5), 0, 5);
+    for (let i = 0; i < n; i++) { const t = float((i + .5) / n * 2 - 1).add(j.mul(2 / n)); s.addAssign(min(refl.sample(suv.add(d).add(vec2(j.mul(rough).mul(.05).mul(i % 2 ? 1 : -1), t.mul(span).mul(.62)))).level(lod).rgb, vec3(5.5)).mul(float(1).sub(t.mul(t).mul(.75)))); }
+    s.divAssign(n * .75);
+    const F = float(.022).add(float(.978).mul(pow(float(1).sub(nv), 5))).mul(float(1).sub(rough.mul(.55)));
+    return s.mul(F).mul(strength);
+  })();
+  // ------------------------------------------------ ground
+  const ground = ({ slot, scale, rot = 0, tint = [1, 1, 1], puddle = 0, wetRough = .5, dark = .5, normal = 1, bump = .35, refl: rs = 1.5, paint = false, crackle = 0 }) => {
+    const m = new THREE.MeshStandardNodeMaterial(), T = TEX[slot], c = Math.cos(rot), s = Math.sin(rot);
+    const p = positionWorld.xz, g = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).mul(scale);
+    const big = nz(p, 1 / 23).toVar(), mid = nz(p, 1 / 5.3).toVar(), g2 = g.mul(.37).add(vec2(.31, .77));
+    const orm = texture(T.r, g).toVar(), hgt = orm.b;
+    // puddles sit in low, broad dips and break up along the aggregate
+    const pud = puddle ? smoothstep(.0, .11, big.r.mul(.68).add(mid.g.mul(.32)).sub(float(1).sub(puddle)).sub(hgt.sub(.5).mul(.07))).toVar() : float(0);
+    const film = mix(float(.62), float(1), smoothstep(.3, .66, big.b)).mul(M.wet);
+    let a = texture(T.c, g).rgb; if (crackle) a = mix(a, texture(T.c, g2).rgb, .45);
+    a = a.mul(vec3(...tint)).mul(mix(.72, 1.18, mid.r)).mul(mix(.86, 1.1, big.g));
+    if (crackle) { // tar-sealed cracks and patched trenches
+      const cr = smoothstep(.022, .006, abs(mid.b.sub(.5))).mul(smoothstep(.52, .62, big.a)); a = a.mul(float(1).sub(cr.mul(.6)));
+    }
+    let rgh = mix(orm.g, orm.g.mul(wetRough), film);
+    if (paint) { a = mix(a, vec3(...paint), smoothstep(.42, .72, hgt.mul(.55).add(mid.a.mul(.8))).mul(.9)); rgh = rgh.mul(.82); }
+    m.colorNode = vec4(a.mul(mix(float(1), float(dark), film)).mul(mix(float(1), float(.62), pud)).mul(orm.r), 1);
+    const rr = clamp(mix(rgh, float(.035), pud), .03, 1).toVar(); m.roughnessNode = rr; m.metalnessNode = float(0);
+    const nm = texture(T.n, g).xy.mul(2).sub(1), rip = nz(p.add(time.mul(vec2(.05, .03))), .9).xy.sub(.5).mul(.035);
+    const nx = nm.x.mul(c).add(nm.y.mul(s)), nyy = nm.y.mul(c).sub(nm.x.mul(s));
+    const k = mix(float(normal), float(0), pud).mul(float(1).sub(film.mul(.35)));
+    const Nw = normalize(vec3(nx.mul(k).add(rip.x.mul(pud)), 1, nyy.negate().mul(k).add(rip.y.mul(pud)))).toVar();
+    m.normalNode = toView(Nw);
+    m.emissiveNode = city({ spec: smoothstep(.07, .24, rr) }).add(reflection(rr, vec3(Nw.x.mul(bump), Nw.y, Nw.z.mul(bump)), rs));
+    m.envMapIntensity = 0; return m;
+  };
+  M.asphalt = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .47, wetRough: .4, dark: .36, normal: .9, crackle: 1 });
+  M.service = ground({ slot: 'asphalt', scale: 1 / 3, rot: .5, tint: [1.05, 1.03, 1.08], puddle: .45, wetRough: .55, dark: .55, normal: .9, crackle: 1 });
+  M.walk = ground({ slot: 'pavers', scale: 1 / 2.5, tint: [1.15, 1.2, 1.3], puddle: .4, wetRough: .4, dark: .42, normal: .9, refl: .95 });
+  M.plaza = ground({ slot: 'plaza', scale: 1 / 1.8, rot: .3, tint: [.95, .98, 1.05], puddle: .4, wetRough: .42, dark: .45, normal: .8, refl: .95 });
+  M.path = ground({ slot: 'pavers', scale: 1 / 2.5, rot: .8, tint: [1.5, 1.15, .95], puddle: .36, wetRough: .55, dark: .6 });
+  M.grass = ground({ slot: 'grass', scale: 1 / 2, tint: [.22, .36, .22], wetRough: .85, dark: .7, normal: 1.2, refl: .06 });
+  M.paint = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .47, wetRough: .5, dark: .66, normal: .8, paint: [.6, .6, .57] });
+  M.paint.polygonOffset = true; M.paint.polygonOffsetFactor = -2; M.paint.polygonOffsetUnits = -2;
+  // kerb stones, painted per vertex (grey / red-white / blue-white, as on Israeli streets)
+  { const m = M.curb = new THREE.MeshStandardNodeMaterial(), T = TEX.concrete, u = uv(), n = nz(positionWorld.xz.add(positionWorld.y), .6);
+    const joint = smoothstep(.0, .016, abs(fract(u.x).sub(.5)).sub(.5).negate()), wear = smoothstep(.32, .5, n.r.add(texture(T.r, u.mul(1.4)).b.mul(.25)));
+    const conc = texture(T.c, u.mul(vec2(.8, 1.6))).rgb.mul(3.4), pc = attribute('paintc', 'vec4'), odd = step(.5, fract(u.x.mul(.5)));
+    const col = mix(conc, mix(pc.rgb, vec3(.7, .7, .67), odd), wear.mul(pc.a).mul(.92));
+    m.colorNode = vec4(col.mul(joint.mul(.7).add(.3)).mul(.62), 1); m.roughnessNode = float(.38); m.normalNode = normalMap(texture(T.n, u.mul(vec2(.8, 1.6))), vec2(.5)); m.emissiveNode = city(); }
+  { const m = M.water = new THREE.MeshStandardNodeMaterial(), p = positionWorld.xz, w = nz(p.add(time.mul(.25)), .11).xy.sub(.5).add(nz(p.sub(time.mul(.18)), .31).zw.sub(.5).mul(.6)).mul(.16), N = normalize(vec3(w.x, 1, w.y)).toVar();
+    m.colorNode = vec4(.006, .012, .014, 1); m.roughnessNode = float(.06); m.normalNode = toView(N); m.emissiveNode = city().add(reflection(float(.07), N, 1.1)); }
+  // ------------------------------------------------ facade
+  const tint = vertexColor().rgb;
+  { const m = M.plaster = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), T = TEX.plaster, u = uv(), P = positionWorld, h = P.x.add(P.z);
+    const st = nz(vec2(h.mul(.42), P.y.mul(.018)), 1).toVar(), bl = nz(vec2(h, P.y), .055).toVar(), fine = nz(vec2(h, P.y), .4);
+    const streak = smoothstep(.52, .8, st.r).mul(smoothstep(.3, .62, bl.g)).toVar(), base = exp(P.y.sub(.15).max(0).mul(-1.5)).toVar();
+    let c = texture(T.c, u.mul(.5)).rgb.div(vec3(.442, .403, .342)).mul(.8).mul(tint);
+    c = c.mul(mix(.8, 1.06, bl.r)).mul(mix(vec3(1), vec3(.56, .52, .46), streak.mul(.75))).mul(mix(vec3(1), vec3(.45, .42, .38), base.mul(fine.r.mul(.6).add(.5))));
+    m.colorNode = vec4(c, 1); m.roughnessNode = clamp(texture(T.r, u.mul(.5)).g.mul(.86).sub(streak.mul(.22)).sub(base.mul(.35)), .2, 1); m.normalNode = normalMap(texture(T.n, u.mul(.5)), vec2(1.2)); m.emissiveNode = city({ spec: .8 }); }
+  { const m = M.stone = new THREE.MeshStandardNodeMaterial(), T = TEX.stone, u = uv().mul(1 / 3);
+    m.colorNode = vec4(texture(T.c, u).rgb.mul(tint).mul(mix(.75, 1.1, nz(vec2(positionWorld.x.add(positionWorld.z), positionWorld.y), .07).r)), 1); m.roughnessNode = texture(T.r, u).g.mul(.6); m.normalNode = normalMap(texture(T.n, u), vec2(1)); m.emissiveNode = city(); }
+  { const m = M.roof = new THREE.MeshStandardNodeMaterial(); const u = positionWorld.xz.mul(.3); m.colorNode = vec4(texture(TEX.concrete.c, u).rgb.mul(1.8), 1); m.roughnessNode = float(.5); m.emissiveNode = city(); }
+  { const m = M.trim = new THREE.MeshStandardNodeMaterial(); m.colorNode = vec4(tint, 1); m.roughnessNode = float(.42); m.metalnessNode = float(.25); m.emissiveNode = city(); m.side = THREE.DoubleSide; }
+  { const m = M.shutter = new THREE.MeshStandardNodeMaterial(), u = uv(), v = u.y.div(.046), f = fract(v), prof = sin(f.mul(Math.PI)), far = smoothstep(14, 34, cameraPosition.sub(positionWorld).length());
+    m.colorNode = vec4(tint.mul(mix(mix(.25, 1, smoothstep(.02, .22, f)), .86, far)).mul(mix(.78, 1.05, nz(vec2(positionWorld.x.add(positionWorld.z).mul(.5), positionWorld.y.mul(.2)), .5).r)), 1);
+    m.roughnessNode = float(.48); const N = normalWorld; m.normalNode = toView(normalize(N.add(vec3(0, 1, 0).mul(f.sub(.45).mul(1.5).mul(far.oneMinus()))))); m.emissiveNode = city(); }
+  { // roll-down steel shop shutter
+    const m = M.roll = new THREE.MeshStandardNodeMaterial(), f = fract(uv().y.div(.085)), n = nz(uv(), .3); m.colorNode = vec4(tint.mul(mix(.35, 1, smoothstep(0, .2, f))).mul(mix(.6, 1.1, n.r)), 1); m.metalnessNode = float(.55); m.roughnessNode = mix(float(.32), float(.6), n.g); m.normalNode = toView(normalize(normalWorld.add(vec3(0, 1, 0).mul(cos(f.mul(Math.PI * 2)).mul(.45))))); m.emissiveNode = city(); }
+  { const m = M.glowdisc = new THREE.MeshBasicNodeMaterial(); m.colorNode = vec4(tint, 1); }
+  // glass with a ray-traced room behind each pane
+  M.makeGlass = (atlas) => {
+    const m = M.glass = new THREE.MeshStandardNodeMaterial(); m.colorNode = vec4(.012, .014, .016, 1); m.roughnessNode = float(.07); m.metalnessNode = float(0); m.envMapIntensity = .4;
+    const interior = Fn(() => {
+      const room = attribute('room', 'vec4'), u = uv(), rw = room.x, rh = room.y, seed = room.z, kind = room.w;
+      const N = normalWorld, T = vec3(N.z, 0, N.x.negate()), V = normalize(positionWorld.sub(cameraPosition));
+      const rd = vec3(dot(V, T), V.y, max(dot(V, N.negate()), .02)).toVar(), dep = mix(float(3.6), float(5.5), step(1.5, kind));
+      const inv = vec3(1).div(max(abs(rd), vec3(1e-4))), tx = mix(u.x, rw.sub(u.x), step(0, rd.x)).mul(inv.x), ty = mix(u.y, rh.sub(u.y), step(0, rd.y)).mul(inv.y), tz = dep.mul(inv.z);
+      const t = min(tx, min(ty, tz)), hp = vec3(u, 0).add(rd.mul(t)).toVar();
+      const r1 = hash(seed.mul(917)), r2 = hash(seed.mul(613).add(7)), r3 = hash(seed.mul(331).add(3)), shop = step(1.5, kind);
+      const warm = mix(mix(vec3(1, .5, .19), mix(vec3(1, .66, .34), vec3(.75, .9, 1), smoothstep(.86, .89, r1)), smoothstep(.35, .5, r1)), vec3(1, .74, .46), shop);
+      const wall = mix(vec3(.62, .55, .46), mix(vec3(.5, .56, .55), vec3(.6, .47, .4), r3), r2);
+      const cell = mix(floor(r3.mul(11.99)), kind.sub(2).add(12), shop), cx = cell.mod(4), cy = floor(cell.div(4)), q = clamp(vec2(hp.x.div(rw), hp.y.div(rh)), .004, .996);
+      const zw = step(tx, min(ty, tz)).mul(shop), qx = mix(q.x, clamp(hp.z.div(dep), .004, .996), zw);
+      const back = texture(atlas, vec2(cx.add(qx), float(3).sub(cy).add(q.y)).div(4)).level(clamp(positionWorld.sub(cameraPosition).length().mul(.035), 0, 4)).rgb;
+      const isZ = step(tz, min(tx, ty).add(1e-4)), isY = step(ty, min(tx, tz)).mul(isZ.oneMinus());
+      const chk = abs(floor(hp.x.mul(2.2)).add(floor(hp.z.mul(2.2))).mod(2)), fc = mix(mix(vec3(.2, .13, .08), mix(vec3(.12, .11, .1), vec3(.55, .52, .46), chk), shop), vec3(.8, .78, .74), step(0, rd.y)), side = mix(wall, back.mul(.85), shop);
+      const alb = mix(mix(side, fc, isY), back.mul(mix(wall.mul(1.5), vec3(1), shop)), isZ);
+      const lp = vec3(rw.mul(.5), rh.sub(.45), dep.mul(.5)).sub(hp), at = float(1).div(dot(lp, lp).mul(.32).add(.55));
+      const lampSpot = isY.mul(step(0, rd.y)).mul(smoothstep(.34, .2, lp.xz.length())).mul(5);
+      const tv = step(.86, r2).mul(shop.oneMinus()), flick = sin(time.mul(2.3).add(seed.mul(40))).mul(sin(time.mul(5.1).add(seed.mul(9)))).mul(.25).add(.8);
+      const pow_ = mix(mix(float(.7), float(2.2), r3), float(3.2), shop), col = mix(warm, vec3(.35, .55, 1).mul(flick), tv);
+      const lit = alb.mul(at).mul(1.35).add(lampSpot).mul(col).mul(pow_).toVar();
+      // curtains hang just behind the pane
+      const cov = r2.mul(.62).mul(step(.28, r3)).mul(shop.oneMinus()), edge = min(u.x, rw.sub(u.x)).div(rw).mul(2), cur = step(edge, cov), pl = sin(u.x.mul(46).add(sin(u.x.mul(13)).mul(2))).mul(.2).add(.8);
+      lit.assign(mix(lit, col.mul(mix(vec3(.62, .5, .38), vec3(.7, .66, .6), r1)).mul(pl).mul(.3).mul(pow_), cur));
+      return lit.mul(step(.5, kind)).add(vec3(.004, .005, .007));
+    });
+    const NV = max(dot(normalWorld, normalize(cameraPosition.sub(positionWorld))), 0), F = float(.04).add(float(.96).mul(pow(float(1).sub(NV), 5)));
+    m.emissiveNode = interior().mul(F.oneMinus()).add(city({ spec: 1 })); return m;
+  };
+  // ------------------------------------------------ foliage, bark
+  M.foliage = (() => {
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: .42 }), t = texture(TEX.leaf.c, uv()), n = texture(TEX.leaf.n, uv()).xyz.mul(2).sub(1), v = nz(positionWorld.xz.add(positionWorld.y.mul(.7)), .21);
+    m.colorNode = vec4(t.rgb.mul(mix(vec3(.4, .86, .42), vec3(.66, 1.12, .52), v.r)), t.a); m.roughnessNode = float(.34);
+    m.normalNode = toView(normalize(normalWorld.mul(faceDirection).add(vec3(n.x, n.y, n.x.mul(-.6)).mul(.55)))); m.emissiveNode = city({ wrap: .35, back: .3, spec: .008, cap: 2.2 }); m.envMapIntensity = 0;
+    const sway = sin(time.mul(1.1).add(positionLocal.x.mul(1.3)).add(positionLocal.z)).mul(.018).add(sin(time.mul(2.7).add(positionLocal.y.mul(3)).add(positionLocal.x.mul(5))).mul(.008));
+    m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(1.2, 4, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; })();
+  { const m = M.bark = new THREE.MeshStandardNodeMaterial(), T = TEX.bark, u = positionLocal.xzy; const p = positionLocal;
+    const s = vec2(p.x.add(p.z).mul(1.6), p.y.mul(.55)); m.colorNode = vec4(texture(T.c, s).rgb.mul(vec3(.72, .86, 1.05)).mul(mix(.45, .95, nz(positionWorld.xz.add(positionWorld.y), .6).r)), 1); m.roughnessNode = float(.62); const bn = texture(T.n, s).xy.mul(2).sub(1), bw = normalWorld; m.normalNode = toView(normalize(bw.add(normalize(vec3(bw.z, .001, bw.x.negate())).mul(bn.x)).add(vec3(0, bn.y, 0)))); m.emissiveNode = city(); }
+  // ------------------------------------------------ hard-surface props and vehicles
+  M.solid = ({ color = [.5, .5, .5], rough = .5, metal = 0, coat = 0, emissive = null, env = 1, beads = 0, grain = 0, double = false, tex = null }) => {
+    const m = coat ? new THREE.MeshPhysicalNodeMaterial({ clearcoat: 1, clearcoatRoughness: .06 }) : new THREE.MeshStandardNodeMaterial();
+    const uc = uniform(new THREE.Color(...color)), ur = uniform(rough), um = uniform(metal), ug = uniform(grain); let c = uc; if (tex) c = c.mul(triplanarTexture(texture(TEX[tex].c, vec2(0)), null, null, float(5), positionLocal, normalLocal).rgb.div(vec3(...(tex === 'fabric' ? [.547, .415, .342] : [.091, .094, .087]))));
+    const d = nz(positionLocal.xy.add(positionLocal.z), 1.3); c = c.mul(mix(float(1).sub(ug), ug.mul(.3).add(1), d.r));
+    m.colorNode = vec4(c, 1); m.roughnessNode = clamp(ur.add(d.g.sub(.5).mul(coat ? .05 : ur.mul(.4).min(.18))), .03, 1); m.metalnessNode = um; m.envMapIntensity = env;
+    const ub = uniform(beads);
+    if (beads) { // rain beading on paint
+      const cellN = p => { const q = p.mul(ub), f = fract(q).sub(.5), id = floor(q), r = hash(id.x.add(id.y.mul(57)).add(1000)), o = vec2(hash(id.x.mul(3).add(id.y.mul(131)).add(500)), r).sub(.5).mul(.5), e = f.sub(o), l = e.length(), rad = r.mul(.26).add(.05); return e.mul(smoothstep(rad, rad.mul(.55), l)).mul(4).mul(step(.35, r)); };
+      const an = abs(normalLocal), pl = positionLocal, b = an.y.greaterThan(.6).select(cellN(pl.xz), an.x.greaterThan(.6).select(cellN(pl.zy), cellN(pl.xy))), dist = smoothstep(9, 3, cameraPosition.sub(positionWorld).length());
+      m.normalNode = toView(normalize(normalWorld.add(an.y.greaterThan(.6).select(vec3(b.x, 0, b.y), an.x.greaterThan(.6).select(vec3(0, b.y, b.x), vec3(b.x, b.y, 0))).mul(dist).mul(.2))));
+    }
+    const e = city({ spec: coat ? 1.4 : 1 }); m.emissiveNode = emissive ? e.add(uniform(new THREE.Color(...emissive))) : e; if (double) m.side = THREE.DoubleSide; return m;
+  };
+  M.blob = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); { const q = uv().sub(.5).mul(2), k = smoothstep(1, .35, abs(q.x)).mul(smoothstep(1, .55, abs(q.y))); M.blob.colorNode = vec4(0, 0, 0, k.mul(.86)); }
+  M.decal = (tex, { rough = .4, glow = .0, alpha = false, dim = 1 } = {}) => { const m = new THREE.MeshStandardNodeMaterial(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const t = texture(tex, uv()); m.colorNode = alpha ? t : vec4(t.rgb.mul(dim), 1); m.roughnessNode = float(rough); m.emissiveNode = city().add(t.rgb.mul(glow)); if (alpha) { m.transparent = true; } m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1; return m; };
+  for (const k of ['stone', 'roof', 'bark', 'curb', 'water', 'shutter']) M[k].envMapIntensity = 0; for (const k of ['trim', 'roll']) M[k].envMapIntensity = .12;
+  /** three only honours envMapIntensity for an explicit envMap, so bind it per material; matte surfaces get none (cheaper too) */
+  M.bindEnv = (root, env) => root.traverse(o => { for (const m of [o.material].flat()) if (m?.isMeshStandardMaterial && !m.envMap && m.envMapIntensity > 0) { m.envMap = env; m.needsUpdate = true; } });
+  M.reflector = refl; return M;
+}

@@ -1,0 +1,218 @@
+"""OSM extract -> public/data/ecopark.json.   usage: python build.py <parquet dir> <out.json>
+World axes: x = east, z = south (metres), origin = centroid of Eco Park (OSM way 663180385)."""
+import sys, math, json, random, collections
+import pyarrow.parquet as pq, shapely
+from shapely.affinity import affine_transform
+from shapely.geometry import Polygon, LineString, Point, box, MultiLineString
+from shapely.ops import unary_union, linemerge
+from shapely.strtree import STRtree
+src, out = sys.argv[1:3]
+random.seed(20)
+LON, LAT = 34.93478, 32.42917
+KX, KY = 111320 * math.cos(math.radians(LAT)), 110900
+def loc(w): return affine_transform(shapely.from_wkb(w), [KX, 0, 0, -KY, -LON * KX, LAT * KY])
+def rows(n): return pq.read_table(f'{src}/{n}.parquet').to_pylist()
+def nm(r): return (r['names'] or {}).get('primary')
+def osm(r): return r['sources'][0]['dataset'] == 'OpenStreetMap'
+def rid(r): return (r['sources'][0].get('record_id') or '').split('@')[0]
+WORLD = box(-540, -480, 540, 430)          # everything we draw
+PLAY = box(-470, -300, 125, 290)           # full street furniture + collision detail
+polys = lambda g: [] if g.is_empty else [g] if g.geom_type == 'Polygon' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'Polygon']
+lines = lambda g: [] if g.is_empty else [g] if g.geom_type == 'LineString' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'LineString']
+R = lambda c: [round(v, 2) for p in c for v in p[:2]]
+def ring(r):
+    c = list(r.coords)[:-1]
+    return R(c)
+def pj(g, tol=.03, amin=.5):
+    return [dict(o=ring(p.exterior), h=[ring(i) for i in p.interiors if Polygon(i).area > .3]) for p in polys(g.simplify(tol)) if p.area > amin]
+
+# ---------------------------------------------------------------- streets
+HALF = dict(secondary=3.9, tertiary=3.8, residential=5.3, living_street=3.4, unclassified=3.6, service=2.7)
+roads, foot = [], []
+for r in rows('segment'):
+    if not osm(r) or r['subtype'] != 'road': continue
+    g = loc(r['geometry'])
+    if not g.intersects(WORLD): continue
+    c = r['class']
+    if c in HALF: roads.append((g, c, nm(r), rid(r)))
+    elif c in ('footway', 'cycleway', 'path', 'pedestrian'): foot.append((g, c, rid(r)))
+main = [x for x in roads if x[1] != 'service']
+asph_main = unary_union([g.buffer(HALF[c], quad_segs=10) for g, c, *_ in main])
+asph_main = asph_main.buffer(5, quad_segs=10).buffer(-5, quad_segs=10)      # kerb radii at junctions
+asph_main = asph_main.buffer(-1).buffer(1, quad_segs=8)
+raw = unary_union([g.buffer(3.35, quad_segs=10) for g, c, *_ in main if c in ('secondary', 'tertiary')] + [g.buffer(HALF[c]) for g, c, *_ in main if c not in ('secondary', 'tertiary')])
+gaps = [m.buffer(-.25).buffer(.25, quad_segs=6) for m in polys(asph_main.difference(raw))]
+medians = [m for q in gaps for m in polys(q) if m.area > 22 and m.length > 24 and 2 * m.area / m.length > .4 and any(len([1 for g, c, *_ in main if c in ('secondary', 'tertiary') and g.distance(m.centroid) < 9]) >= 2 for _ in [0])]
+asph_main = asph_main.difference(unary_union(medians)) if medians else asph_main
+# drop slivers between dual carriageways
+asph_main = unary_union([Polygon(p.exterior, [i for i in p.interiors if Polygon(i).area > 14]) for p in polys(asph_main)])
+serv = unary_union([g.buffer(HALF['service'], cap_style='flat') for g, c, *_ in roads if c == 'service'])
+blds = [(r, loc(r['geometry'])) for r in rows('building') if osm(r)]
+blds = [(r, g) for r, g in blds if g.geom_type == 'Polygon' and g.intersects(WORLD) and g.area > 25]
+B = unary_union([g for _, g in blds])
+serv = serv.difference(asph_main).difference(B.buffer(.6))
+asph = asph_main.intersection(WORLD)
+serv = serv.intersection(WORLD)
+filled = unary_union([Polygon(p.exterior) for p in polys(asph_main.buffer(3.6, quad_segs=8))])
+walk = asph_main.buffer(3.6, quad_segs=8).difference(asph_main).difference(B.buffer(.3)).intersection(WORLD)
+islands = [Polygon(i) for p in polys(asph_main) for i in p.interiors]
+small = [i for i in islands if i.area < 2600 and i.length > 0 and 4 * math.pi * i.area / i.length ** 2 > .7]
+walk = walk.difference(unary_union([i.buffer(.01) for i in small + medians]))
+
+# ---------------------------------------------------------------- park, water, paths
+eco = next(loc(r['geometry']) for r in rows('land_use') if osm(r) and rid(r) == 'w663180385')
+water = [loc(r['geometry']) for r in rows('water') if osm(r)]
+water = unary_union([w for w in water if w.geom_type in ('Polygon', 'MultiPolygon') and w.intersects(WORLD) and w.area > 200])
+paths = unary_union([g.buffer(1.5, cap_style='flat') for g, c, _ in foot]).difference(asph_main).difference(B.buffer(.2)).difference(walk).difference(water).intersection(WORLD)
+
+# ---------------------------------------------------------------- buildings
+HERO = [g for g, c, n, _ in roads if n == 'שניר']
+heroL = unary_union(HERO)
+def clean(p):
+    p = p.simplify(.25); p = shapely.geometry.polygon.orient(p, -1)     # clockwise in x/z(down) == outward normals by our convention
+    return p
+named = unary_union([g for g, c, n, _ in main])
+JB = []
+for r, g in blds:
+    p = clean(g); d = p.distance(heroL); a = p.area
+    fl, h = r['num_floors'], r['height']
+    assumed = fl is None
+    if fl is None:
+        # OSM has no height here. Assumption: small lots = villas, others = 5-8 storey Bauhaus-style walk-ups.
+        rnd = random.Random(rid(r)); fl = 2 if a < 260 else 3 if (r['class'] in ('kindergarten', 'school', 'commercial') or a > 1500) else rnd.choice([5, 6, 6, 7, 8])
+    det = 0 if d < 45 else 1 if PLAY.intersects(p) else 2
+    JB.append(dict(id=rid(r), n=nm(r), k=r['class'], p=ring(p.exterior), f=int(fl), a=int(assumed), l=det, s=int(d < 26 and a > 450)))
+lots = unary_union([shapely.buffer(g, 4.0, join_style='mitre') for r, g in blds if g.distance(heroL) < 45 or PLAY.intersects(g)])
+# hero frontages: paved plaza between building and pavement
+front = []
+for r, g in blds:
+    if g.distance(heroL) < 26 and g.area > 450:
+        front.append(unary_union([g, heroL.intersection(g.buffer(30)).buffer(1)]).convex_hull.intersection(heroL.buffer(24)))
+lots = unary_union([lots] + front).difference(asph_main.buffer(3.45)).difference(serv).difference(eco.intersection(paths)).difference(B.buffer(-.4))
+lots = lots.buffer(-.4).buffer(.4).intersection(WORLD)
+
+# ---------------------------------------------------------------- crossings + junctions
+cnt = collections.Counter()
+for g, *_ in main:
+    for e in (g.coords[0], g.coords[-1]): cnt[(round(e[0]), round(e[1]))] += 1
+junc = [k for k, v in cnt.items() if v >= 3]
+rtree = STRtree([g for g, *_ in main])
+cross = []
+def add_cross(pt, i):
+    g, c, n, _ = main[i]
+    if any(math.dist((pt.x, pt.y), (q[0], q[1])) < 9 for q in cross): return
+    if len(g.coords) > 6 and LineString(g.coords).is_ring: return
+    s = g.project(pt); a, b = g.interpolate(max(0, s - 1)), g.interpolate(min(g.length, s + 1))
+    cross.append((round(pt.x, 2), round(pt.y, 2), round(math.atan2(b.y - a.y, b.x - a.x), 4), HALF[c]))
+for g, c, _ in foot:
+    for i in rtree.query(g, predicate='intersects'):
+        x = g.intersection(main[i][0])
+        for p in getattr(x, 'geoms', [x]):
+            if p.geom_type == 'Point': add_cross(p, i)
+for j in junc:                                       # legs of Snir junctions
+    for i in rtree.query(Point(j).buffer(1.5), predicate='intersects'):
+        g, c, n, _ = main[i]
+        if n not in ('שניר', 'גמלא', 'ציפורי', 'אחים טפר') or g.length < 40: continue
+        s = 13 if Point(g.coords[0]).distance(Point(j)) < 2 else g.length - 13
+        add_cross(g.interpolate(s), i)
+cross = [c for c in cross if WORLD.contains(Point(c[0], c[1]))]
+
+# ---------------------------------------------------------------- lane paint
+center = []
+for name in {n for _, c, n, _ in main if c == 'residential' and n}:
+    m = linemerge(MultiLineString([g for g, c, n, _ in main if n == name and c == 'residential'])) if sum(n == name for _, _, n, _ in main) > 1 else next(g for g, c, n, _ in main if n == name)
+    keep = m
+    for j in junc: keep = keep.difference(Point(j).buffer(11))
+    for c in cross: keep = keep.difference(Point(c[0], c[1]).buffer(4))
+    for l in lines(keep):
+        if l.length > 8: center.append(R(l.simplify(.05).coords))
+
+# ---------------------------------------------------------------- things along kerbs
+lamps, trees, cars, bins, signs, hyd = [], [], [], [], [], []
+rnames = [(g, n, c) for g, c, n, _ in main]
+JP = [Point(j) for j in junc]; CP = [Point(c[0], c[1]) for c in cross]
+SM = unary_union([i.buffer(9) for i in small]) if small else Polygon()
+servB = serv.buffer(1.5)
+def near(pt, L, d): return any(pt.distance(q) < d for q in L)
+def kerbs():
+    for p in polys(asph):
+        for ri, rg in enumerate([p.exterior] + list(p.interiors)):
+            yield LineString(rg.coords), ri
+for kl, _ in kerbs():
+    n = int(kl.length)
+    if n < 30: continue
+    lampc = 9; treec = 4; carc = 0; sgn = 0
+    for s in range(n):
+        q = kl.interpolate(s)
+        if not PLAY.contains(q): continue
+        a, b = kl.interpolate(max(0, s - .5)), kl.interpolate(min(kl.length, s + .5))
+        tx, ty = b.x - a.x, b.y - a.y; L = math.hypot(tx, ty) or 1; tx /= L; ty /= L
+        nx, ny = -ty, tx
+        if asph_main.contains(Point(q.x + nx * .6, q.y + ny * .6)): nx, ny = -nx, -ny
+        lampc += 1; treec += 1; carc -= 1
+        gi = min(range(len(rnames)), key=lambda i: rnames[i][0].distance(q)); cls = rnames[gi][2]
+        onmed = not walk.contains(Point(q.x + nx * 1.2, q.y + ny * 1.2))
+        ang = math.atan2(ty, tx)
+        if servB.contains(q) or SM.contains(q): continue
+        hero = rnames[gi][1] == 'שניר'
+        J, C = near(q, JP, 12), near(q, CP, 5.5)
+        spacing = 27 if hero else 32
+        if lampc >= spacing and not onmed and not C:
+            lamps.append([round(q.x + nx * .55, 2), round(q.y + ny * .55, 2), round(math.atan2(-ny, -nx), 3)]); lampc = 0; treec = min(treec, 3); continue
+        if treec >= 8 and lampc > 3 and spacing - lampc > 2 and not C and not J:
+            tp = Point(q.x + nx * 1.15, q.y + ny * 1.15)
+            if tp.distance(B) > 3.2: trees.append([round(tp.x, 2), round(tp.y, 2), round(random.uniform(.8, 1.15), 2), round(random.uniform(0, 6.28), 2), random.randrange(3)]); treec = 0
+            continue
+        if cls == 'residential' and carc <= 0 and not near(q, JP, 15) and not near(q, CP, 9):
+            if random.random() < (.72 if hero else .6):
+                cars.append([round(q.x - nx * 1.12, 2), round(q.y - ny * 1.12, 2), round(ang + (math.pi if random.random() < .12 else 0), 3), random.randrange(3), random.randrange(8)])
+                carc = 6
+            else: carc = random.choice([5, 7, 9])
+# street-name signs at junction corners
+for j in junc:
+    P = Point(j)
+    if not PLAY.contains(P): continue
+    ns = sorted({main[i][2] for i in rtree.query(P.buffer(2), predicate='intersects') if main[i][2]})
+    if not ns: continue
+    ringk = asph_main.boundary.intersection(P.buffer(16))
+    if ringk.is_empty: continue
+    q = ringk.interpolate(ringk.length * .3) if ringk.geom_type == 'LineString' else max(lines(ringk), key=lambda l: l.length).centroid
+    v = (q.x - P.x, q.y - P.y); L = math.hypot(*v) or 1
+    s = Point(q.x + v[0] / L * .8, q.y + v[1] / L * .8)
+    if asph_main.contains(s): continue
+    signs.append([round(s.x, 2), round(s.y, 2), round(math.atan2(v[1], v[0]), 3), ns])
+# park planting
+parkfree = eco.difference(paths.buffer(1.5)).difference(water.buffer(3)).difference(B.buffer(6)).difference(lots)
+ptrees = []
+x0, y0, x1, y1 = eco.bounds
+while len(ptrees) < 150:
+    p = Point(random.uniform(x0, x1), random.uniform(y0, y1))
+    if parkfree.contains(p) and not near(p, [Point(t[0], t[1]) for t in ptrees], 6.5):
+        ptrees.append([round(p.x, 2), round(p.y, 2), round(random.uniform(.8, 1.35), 2), round(random.uniform(0, 6.28), 2), random.randrange(3)])
+# park path lamps
+plamps = []
+for l in lines(linemerge(unary_union([g for g, c, _ in foot if g.intersects(eco)]))) if foot else []:
+    for s in range(8, int(l.length), 24):
+        a, b = l.interpolate(s - .5), l.interpolate(s + .5); L = math.dist(a.coords[0], b.coords[0]) or 1
+        p = Point(a.x - (b.y - a.y) / L * 2, a.y + (b.x - a.x) / L * 2)
+        if eco.contains(p) and not water.contains(p) and p.distance(B) > 2 and p.distance(asph_main) > 5 and not near(p, [Point(q) for q in plamps], 14): plamps.append((round(p.x, 2), round(p.y, 2)))
+
+# roadworks barriers where streets leave the playable area
+bars = []
+for g, c, n, _ in main:
+    x = g.intersection(PLAY.boundary)
+    for p in getattr(x, 'geoms', [x]):
+        if p.geom_type == 'Point':
+            s = g.project(p); a, b = g.interpolate(max(0, s - 1)), g.interpolate(min(g.length, s + 1))
+            bars.append([round(p.x, 2), round(p.y, 2), round(math.atan2(b.y - a.y, b.x - a.x), 3), HALF[c]])
+# lower sheets run on under higher ones, so low cameras never see through the open riser between two levels
+servT = unary_union([serv, serv.buffer(.6).intersection(unary_union([lots, walk]))]); pathT = unary_union([paths, paths.buffer(.6).intersection(unary_union([lots, walk]))])
+base = WORLD.difference(unary_union([asph.buffer(-.02), serv.buffer(-.6), walk.buffer(-.6), lots.buffer(-.6), paths.buffer(-.6), water] + [i.buffer(-.02) for i in small + medians]))
+J = dict(meta=dict(source='OpenStreetMap contributors (ODbL) via Overture Maps 2026-12-16.0', origin=[LON, LAT], play=PLAY.bounds, world=WORLD.bounds),
+    asphalt=pj(asph), service=pj(servT), walk=pj(walk), islands=pj(unary_union(small)), medians=pj(unary_union(medians)),
+    lots=pj(lots), base=pj(base), paths=pj(pathT), water=pj(water, .2), park=pj(eco, .2),
+    roads=[dict(p=R(g.simplify(.05).coords), c=c, n=n, id=i) for g, c, n, i in main],
+    buildings=JB, cross=cross, center=center, lamps=lamps, plamps=plamps, trees=trees, ptrees=ptrees, cars=cars, signs=signs, bars=bars)
+json.dump(J, open(out, 'w'), ensure_ascii=False, separators=(',', ':'))
+print({k: len(v) for k, v in J.items() if isinstance(v, list)}, 'bytes', len(json.dumps(J)))
+print('hero buildings', sum(b['l'] == 0 for b in JB), 'floors known', sum(1 - b['a'] for b in JB), 'of', len(JB))
