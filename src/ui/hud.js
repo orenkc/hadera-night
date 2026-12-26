@@ -15,7 +15,7 @@ export class Hud {
   msg({ from, text, code, sys, shop, bad }) { const e = document.createElement('div'); e.className = `msg ${sys ? 'sys' : ''} ${shop ? 'shop' : ''} ${bad ? 'bad' : ''}`; e.innerHTML = `<b>${esc(from)}</b><p>${code ? esc(text).replace(code, `<mark>${code}</mark>`) : esc(text)}</p>`; const C = $('chat'); if (code) for (const m of C.querySelectorAll('mark')) m.style.textDecoration = 'line-through'; C.append(e); e.dataset.code = code || ''; const old = [...C.children].filter(q => !q.classList.contains('out')); if (old.length > 4) old[0].remove(); if (!code) this.fade(e, 6500 + text.length * 45); }
   fade(e, t) { setTimeout(() => { e.classList.add('out'); setTimeout(() => e.remove(), 520); }, t); }
   clearCodes() { for (const e of $('chat').children) if (e.dataset.code) this.fade(e, 1200); }
-  keypad(on) { $('pad').hidden = !on; $('pad').className = ''; this.type(''); $('padNote').textContent = 'מקלידים את הקוד שהלקוח שלח'; }
+  keypad(on) { $('pad').hidden = !on; $('hud').classList.toggle('typing', !!on); $('pad').className = ''; this.type(''); $('padNote').textContent = 'מקלידים את הקוד שהלקוח שלח'; }
   type(s) { [...$('digits').children].forEach((b, i) => { b.textContent = s[i] || ''; }); $('pad').classList.remove('no'); }
   padSay(cls, t) { const p = $('pad'); p.classList.remove('no', 'ok'); void p.offsetWidth; p.classList.add(cls); $('padNote').textContent = t; }
   /** words over somebody's head */

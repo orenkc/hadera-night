@@ -173,6 +173,16 @@ for kl, _ in kerbs():
                 cars.append([round(q.x - nx * 1.12, 2), round(q.y - ny * 1.12, 2), round(ang + (math.pi if random.random() < .12 else 0), 3), random.randrange(3), random.randrange(8)])
                 carc = 6
             else: carc = random.choice([5, 7, 9])
+# junctions must not fall into a gap between lamps: light any corner that has none within 17 m
+edgeJ = unary_union([Polygon(p.exterior) for p in polys(asph_main)]).boundary
+for j in junc + [tuple(c[:2]) for c in cross]:
+    P_ = Point(j)
+    if not PLAY.contains(P_) or any(math.dist(j, l[:2]) < 17 for l in lamps): continue
+    q = edgeJ.interpolate(edgeJ.project(P_)); d = math.dist(j, (q.x, q.y))
+    if d > 16 or d < .5: continue
+    nx, ny = (q.x - j[0]) / d, (q.y - j[1]) / d; lx, ly = q.x + nx * .55, q.y + ny * .55
+    if servB.contains(Point(lx, ly)) or Point(lx, ly).distance(B) < .8 or asph_main.contains(Point(lx, ly)): continue
+    lamps.append([round(lx, 2), round(ly, 2), round(math.atan2(-ny, -nx), 3)]); trees = [t for t in trees if math.dist(t[:2], (lx, ly)) > 2]
 # street-name signs at junction corners
 for j in junc:
     P = Point(j)
