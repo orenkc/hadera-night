@@ -4,7 +4,7 @@ export const SHIFT = 600, CLOCK0 = 60, CLOCK1 = 300, REACH = 3.4;     // ten rea
 const r1 = v => Math.round(v * 10) / 10, cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Shift {
   constructor(places, roads, emit, rnd = Math.random) { Object.assign(this, { places, roads, emit, rnd }); this.reset(); }
-  reset() { this.t = SHIFT; this.o = null; this.next = 5; this.base = this.tips = this.bonus = this.late = 0; this.fines = []; this.log = []; this.combo = 0; this.comboT = 0; this.best = 0; this.nears = 0; this.over = false; this.on = false; this.cust = this.shuffle(CUSTOMERS); this.lastDoor = null; this.walkT = 0; this.walkCool = 0; this.hitCool = 0; this.q = []; this.n = 0; this.told = false; }
+  reset() { this.t = SHIFT; this.o = null; this.next = 5; this.base = this.tips = this.bonus = this.late = 0; this.fines = []; this.log = []; this.combo = 0; this.comboT = 0; this.best = 0; this.nears = 0; this.over = false; this.on = false; this.cust = this.shuffle(CUSTOMERS); this.lastDoor = null; this.hitCool = 0; this.q = []; this.n = 0; this.told = false; }
   shuffle(a) { a = [...a]; for (let i = a.length; i-- > 1;) { const j = this.rnd() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   pick(a) { return a[this.rnd() * a.length | 0]; }
   get fined() { return this.fines.reduce((s, f) => s + f.v, 0); } get money() { return r1(this.base + this.tips + this.bonus - this.fined); }
@@ -25,9 +25,9 @@ export class Shift {
   get carrying() { const p = this.o?.phase; return p === 'drop' || p === 'code' || p === 'hand'; }
   say(k, extra = '') { const o = this.o; if (o) this.emit('msg', { from: o.c.n, text: (o.c[k] || k).replace('{c}', extra), code: extra }); }
   hurt(v, why) { const o = this.o; if (!this.carrying || o.phase === 'hand' || v <= 0) return; const a = Math.ceil(o.food / 5); o.food = Math.max(0, o.food - v); o.cause[why] = (o.cause[why] || 0) + v; if (v > 1.5 || Math.ceil(o.food / 5) < a) this.emit('food', { v, why, food: o.food }); }
-  update(dt, ride, traffic) {
+  update(dt, ride, traffic, law, peds) {
     if (!this.on || this.over || !(dt > 0)) return; this.t -= dt; for (const e of this.q) e[0] -= dt; const due = this.q.filter(e => e[0] <= 0); this.q = this.q.filter(e => e[0] > 0); due.forEach(e => e[1]());
-    this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; this.hitCool -= dt; this.walkCool -= dt;
+    this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; this.hitCool -= dt;
     // ---- what the ride did to the food and to the city
     if (Math.abs(ride.ay) > 4.7) this.hurt((Math.abs(ride.ay) - 4.7) * 4.2 * dt, 'turn'); if (ride.drift > .15) this.hurt(6.5 * dt, 'slide'); if (ride.ax < -6.9) this.hurt((-ride.ax - 6.9) * 2.6 * dt, 'brake');
     for (const e of ride.ev) {
@@ -36,7 +36,8 @@ export class Shift {
       if (e.k === 'fall') { this.hurt(18, 'crash'); this.fine('פלסטיקה לקטנוע', 15, this.pick(DISPATCH.fall)); }
     }
     for (const e of traffic?.ev || []) if (e.k === 'near') { this.combo = Math.min(5, this.combo + 1); this.comboT = 9; const v = r1((1 + (1.05 - e.gap) * 2) * this.combo); this.bonus = r1(this.bonus + v); this.nears++; this.best = Math.max(this.best, this.combo); this.emit('near', { v, combo: this.combo, gap: e.gap }); }
-    const onWalk = ride.mask.at(ride.x, ride.z) === 0 && ride.v > 7; this.walkT = onWalk ? this.walkT + dt : Math.max(0, this.walkT - dt * 2); if (this.walkCool <= 0) { if (this.walkT > .9 && !this.warned) { this.warned = true; this.emit('warn', { text: DISPATCH.walkWarn }); } if (this.walkT > 2.6) { this.walkCool = 40; this.walkT = 0; this.warned = false; this.fine('רכיבה על מדרכה', 25, this.pick(DISPATCH.walk)); } } if (!this.walkT) this.warned = false;
+    for (const e of law?.ev || []) { if (e.k === 'warn') this.emit('warn', { text: DISPATCH.walkWarn }); else { const [n, v] = { red: ['רמזור אדום', 50], speed: ['מהירות מופרזת', 40], walk: ['רכיבה על מדרכה', 25] }[e.k], t = DISPATCH.law[e.k]; this.emit('law', e); this.fine(n, v, this.pick(e.by === 'patrol' ? DISPATCH.law.patrol : t)); } }
+    for (const e of peds?.ev || []) if (e.k === 'bump') { ride.v *= .4; this.hurt(6, 'crash'); this.fine('התנגשות בהולך רגל', 60, this.pick(DISPATCH.ped)); }
     // ---- order state machine
     const o = this.o; if (!o) { if (this.t <= 0) return this.finish(); this.next -= dt; if (this.next <= 0) this.t > 40 ? this.offer(ride) : this.next = 99; return; }
     if (o.phase === 'offer') { o.wait -= dt; if (this.t <= 0) { this.o = null; return this.finish(); } if (o.wait <= 0) this.decline(true); return; }
