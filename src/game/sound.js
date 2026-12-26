@@ -14,6 +14,15 @@ export class Sound {
     this.pass = [0, 1].map(() => { const n = loop('bandpass', 480, .6), p = c.createStereoPanner(); n.g.disconnect(); n.g.connect(p).connect(m); return { ...n, p }; });
     const mu = this.mu = c.createGain(); mu.gain.value = 0; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 780; this.mup = c.createStereoPanner(); mu.connect(lp).connect(this.mup).connect(m);
   }
+  stream() { if (!this.c) return null; if (!this.out) { this.out = this.c.createMediaStreamDestination(); this.m.connect(this.out); } return this.out.stream; }
+  /** start-screen theme: slow minor pads, a lonely line in hijaz, a brushed beat */
+  theme(on) { if (!this.c) return; if (on && !this.th) { const c = this.c, g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1500; g.gain.value = 0; g.gain.setTargetAtTime(.55, c.currentTime, 1.2); g.connect(f).connect(this.m); this.th = { g, b: 0, n: c.currentTime + .1 }; this.ti = setInterval(() => this.bar(), 200); } else if (!on && this.th) { const t = this.th; t.g.gain.setTargetAtTime(0, this.c.currentTime, .5); setTimeout(() => t.g.disconnect(), 3000); clearInterval(this.ti); this.th = null; } }
+  bar() {
+    const t = this.th, c = this.c; if (!t || c.state !== 'running' || this.paused || t.n > c.currentTime + .6) return; const B = 60 / 74, at = t.n - c.currentTime, k = t.b % 4, ch = [[0, 7, 12, 15], [-4, 3, 8, 12], [-7, 0, 5, 8], [-5, 2, 7, 11]][k], hz = s => 110 * 2 ** (s / 12);
+    ch.forEach((s, i) => { this.tone(hz(s), at, B * 4.6, .05, 'sawtooth', undefined, t.g); this.tone(hz(s) * 1.004, at, B * 4.6, .045, 'sawtooth', undefined, t.g); if (!i) this.tone(hz(s) / 2, at, B * 3.6, .2, 'sine', undefined, t.g); });
+    for (const q of [0, 2.5]) this.tone(74, at + q * B, .2, .22, 'sine', 44, t.g); for (const q of [1, 3]) this.puff('highpass', 2400, .7, at + q * B, .16, .06, 2400, t.g); for (let q = 0; q < 8; q++) this.puff('highpass', 7000, .7, at + (q + (q % 2 ? .08 : 0)) * B / 2, .04, .022, 7000, t.g);
+    if (t.b > 1) { const S = [12, 13, 16, 17, 19, 20, 22, 24]; let q = Math.random() < .3 ? 1 : 0; while (q < 4) { const d = [1, .5, 1.5, 2][Math.random() * 4 | 0]; if (Math.random() < .66) { this.deg2 = Math.max(0, Math.min(7, (this.deg2 ?? 4) + (Math.random() * 3 | 0) - 1)); this.tone(hz(S[this.deg2]) * 2, at + q * B, d * B * 1.5, .06, 'triangle', undefined, t.g); this.tone(hz(S[this.deg2]) * 2, at + (q + .75) * B, d * B, .02, 'triangle', undefined, t.g); } q += d; } } t.b++; t.n += B * 4;
+  }
   get gain() { return this.off ? 0 : .8; }
   mute(v) { this.paused = v; if (this.c) this.m.gain.setTargetAtTime(v ? 0 : this.gain, this.c.currentTime, .08); }
   toggle() { this.off = !this.off; this.mute(this.paused); return this.off; }
