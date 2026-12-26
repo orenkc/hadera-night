@@ -132,7 +132,7 @@ async function boot() {
     const t = shift.target; life.update(paused && playing ? 0 : dt, camera.position, dir2, roofY); people.update(camera.position, dir2, 95 * P.far); fx.target(t, t ? mask.height(t.x, t.z) : 0, shift.carrying); fx.update(paused ? 0 : dt, ride, camera, traffic.cars); };
   await blocks.settle(ride.x, ride.z);
   const _m4 = new THREE.Matrix4(), dir2 = new THREE.Vector3();
-  const prep = dt => { sim(dt); dress(dt); lampPass(); beam(); cull(false); }, frame = dt => { prep(dt); sky.position.copy(camera.position); post.render(); hud.update(dt, ride, playing, G2, camera); sound.update(dt, ride, inp, world); };
+  const prep = dt => { sim(dt); dress(dt); lampPass(); beam(); cull(false); }, frame = dt => { prep(dt); sky.position.copy(camera.position); post.render(); hud.update(dt, ride, playing, G2, camera); sound.update(dt, ride, inp, world); film.push(); };
   const world = { cars: traffic.cars, shops: places.shops.filter((_, i) => i % 2 === 0), pond: map.water[0] && { x: map.water[0].o.reduce((s, v, i) => i % 2 ? s : s + v, 0) / (map.water[0].o.length / 2), z: map.water[0].o.reduce((s, v, i) => i % 2 ? s + v : s, 0) / (map.water[0].o.length / 2) } };
   traffic.update(1e-3, ride); cam.snap(); dress(0); lampPass(); beam(); cull(true); progress(.9, 'מהדר שיידרים, זה לוקח רגע…'); await tick();
   let adapt = 0, slow = 0; const clock = new THREE.Timer();
