@@ -44,8 +44,8 @@ def tree(idx, seed, H, spread):
             n = noise.noise(v.co * 5 + V((seed, 0, 0))); a = math.atan2(v.co.y, v.co.x); d = V((v.co.x, v.co.y, 0)); k = flute * max(0, 1 - v.co.z / 1.5)
             v.co += v.normal * (.018 * n * min(1, r[0] * 8)) + d * k * (.5 * math.sin(a * 5 + seed) + .35 * math.sin(a * 3 + 2))
         W.append(t); return t
-    trunk = [V((0, 0, -.1)), V((.02, .01, .35)), V((random.uniform(-.06, .06), .03, fork * .7)), V((random.uniform(-.1, .1), random.uniform(-.08, .08), fork))]
-    rough_tube(trunk, [.30, .2, .17, .18], 28, .7)
+    trunk = [V((0, 0, -.1)), V((.02, .01, .35)), V((random.uniform(-.06, .06), .03, fork * .7)), V((random.uniform(-.1, .1), random.uniform(-.08, .08), fork))]; top = trunk[-1]
+    rough_tube(trunk + [top + V((0, 0, .1)), top + V((0, 0, .24)), top + V((0, 0, .33))], [.30, .2, .17, .18, .165, .1, .02], 28, .7)
     def grow(p, d, r, L, depth):
         q1 = p + d * L * .5 + V((random.uniform(-1, 1), random.uniform(-1, 1), .4)) * L * .1; d2 = (d + V((random.uniform(-.3, .3), random.uniform(-.3, .3), .18))).normalized(); q2 = q1 + d2 * L * .5
         rough_tube([p - d * r, q1, q2], [r, r * .82, r * .66], 12 if depth < 2 else 7)

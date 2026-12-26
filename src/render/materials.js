@@ -150,7 +150,7 @@ export function makeMaterials(lights, opts) {
   // ------------------------------------------------ foliage, bark
   M.foliage = (() => {
     const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: .42 }), t = texture(TEX.leaf.c, uv()), n = texture(TEX.leaf.n, uv()).xyz.mul(2).sub(1), v = nz(positionWorld.xz.add(positionWorld.y.mul(.7)), .21);
-    m.colorNode = vec4(t.rgb.mul(mix(vec3(.4, .7, .38), vec3(.6, .88, .46), v.r)), t.a); m.roughnessNode = float(.34);
+    m.colorNode = vec4(t.rgb.mul(mix(vec3(.33, .58, .31), vec3(.5, .74, .38), v.r)), t.a); m.roughnessNode = float(.34);
     m.normalNode = toView(normalize(normalWorld.mul(faceDirection).add(vec3(n.x, n.y, n.x.mul(-.6)).mul(.55)))); m.emissiveNode = city({ wrap: .35, back: .3, spec: .008, cap: 1.5 }); m.envMapIntensity = 0;
     const sway = sin(time.mul(1.1).add(positionLocal.x.mul(1.3)).add(positionLocal.z)).mul(.018).add(sin(time.mul(2.7).add(positionLocal.y.mul(3)).add(positionLocal.x.mul(5))).mul(.008));
     m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(1.2, 4, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; })();

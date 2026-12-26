@@ -7,7 +7,7 @@ AD = mat('shelter_ad', (1, 1, 1), .3); SG = mat('shelter_glass', (.05, .06, .065
 R_ = mat('sig_red', (.3, .01, .01), .3); Y_ = mat('sig_yellow', (.3, .15, .01), .3); G_ = mat('sig_green', (.01, .25, .08), .3); PR = mat('ped_red', (.3, .01, .01), .3); PG = mat('ped_green', (.01, .25, .08), .3); CL = mat('cop_l', (.01, .03, .4), .2); CR = mat('cop_r', (.01, .03, .4), .2); TX = mat('taxi_sign', (1, .85, .3), .4); CAMW = mat('sign_white', (.65, .65, .62), .4)
 def quad(name, P, m, uv=True):
     o = mesh(name, [V(p) for p in P], [(0, 1, 2, 3)], m, False); l = o.data.uv_layers.new(name='UVMap')
-    for li, q in zip(o.data.loops, ((0, 0), (1, 0), (1, 1), (0, 1))): l.data[li.index].uv = q
+    for li in o.data.loops: l.data[li.index].uv = ((0, 0), (1, 0), (1, 1), (0, 1))[li.vertex_index]
     return o
 # Blender axes: x right, y forward, z up (exported y-up, forward = -z)
 def bus():

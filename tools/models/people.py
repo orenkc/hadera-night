@@ -12,7 +12,9 @@ def noise(p, f, s):
 class Mesh:
     def __init__(s): s.v, s.f, s.r, s.w, s.n = [], [], [], [], 0
     def add(s, v, f, region, weights):
-        v = np.asarray(v, float); s.v.append(v); s.f.append(np.asarray(f, int) + s.n); s.r.append(np.full(len(v), region)); s.w.append(weights); s.n += len(v)
+        v = np.asarray(v, float); f = np.asarray(f, int); c = v - v.mean(0)
+        if np.einsum('ij,ij->i', c[f[:, 0]], np.cross(c[f[:, 1]], c[f[:, 2]])).sum() < 0: f = f[:, ::-1]      # every part faces outward
+        s.v.append(v); s.f.append(f + s.n); s.r.append(np.full(len(v), region)); s.w.append(weights); s.n += len(v)
 def ring(n, e=2.0):
     a = np.linspace(0, 2 * np.pi, n, endpoint=False); c, d = np.cos(a), np.sin(a); return np.sign(c) * np.abs(c) ** (2 / e), np.sign(d) * np.abs(d) ** (2 / e)
 def loft(m, secs, region, bone, n=16, e=2.2, wrinkle=0., seed=0., cap=(True, True), sub=3):
@@ -58,13 +60,13 @@ def person(kind):
     # head: skull, jaw, nose, ears
     hc = np.array([0, y(1.64), -.012 * k])
     def skull(p):
-        q = p.copy(); q[0] *= 1 - .2 * max(0, -p[1]) ** 1.4; q[2] *= 1 - .12 * max(0, -p[1]); q[2] -= .16 * max(0, -p[1]) * max(0, 1 - abs(p[0]) * 1.4)
-        fr = max(0, -p[2]); q[2] += .07 * math.exp(-((p[1] - .1) / .12) ** 2) * fr; q[2] -= .22 * math.exp(-(p[0] / .13) ** 2) * math.exp(-((p[1] + .14) / .16) ** 2) * fr; q[2] -= .07 * math.exp(-(p[0] / .3) ** 2) * math.exp(-((p[1] + .5) / .09) ** 2) * fr; return q
-    ball(m, hc, (.076 * k, .114 * k, .094 * k), 0, {'head': 1}, 24, 20, skull)
+        q = p.copy(); q[0] *= 1 - .2 * max(0, -p[1]) ** 1.4; q[2] *= 1 - .12 * max(0, -p[1]); q[2] -= .1 * max(0, -p[1]) * max(0, 1 - abs(p[0]) * 1.4)
+        fr = max(0, -p[2]); q[2] += .07 * math.exp(-((p[1] - .1) / .12) ** 2) * fr; q[2] -= .15 * math.exp(-(p[0] / .15) ** 2) * math.exp(-((p[1] + .12) / .13) ** 2) * fr; q[2] -= .07 * math.exp(-(p[0] / .3) ** 2) * math.exp(-((p[1] + .5) / .09) ** 2) * fr; return q
+    m.face = (m.n, m.n + 24 * 21); ball(m, hc, (.076 * k, .114 * k, .094 * k), 0, {'head': 1}, 24, 20, skull)
     for s in (-1, 1): ball(m, hc + [s * .076 * k, -.004, .008], (.009, .027, .016), 0, {'head': 1}, 8, 6)
     for s in (-1, 1):
         ball(m, hc + [s * .029 * k, .014 * k, -.0795 * k], (.0092, .0042, .006), 5, {'head': 1}, 8, 6); ball(m, hc + [s * .03 * k, .0305 * k, -.081 * k], (.0145, .0022, .006), 1, {'head': 1}, 8, 5)
-    ball(m, hc + [0, -.054 * k, -.0825 * k], (.0135, .0028, .006), 8, {'head': 1}, 8, 5)
+    ball(m, hc + [0, -.054 * k, -.0885 * k], (.0135, .0028, .006), 8, {'head': 1}, 8, 5)
     hair = kind['hair']
     def cap(p):
         q = p * 1.0; front = max(0, -p[2]); t = max(0, min(1, (p[1] - (.32 + .25 * front) + (.75 if p[2] > .1 else .38 if hair == 'long' else .2) * (1 - front)) * 5)); return q * ((.86 if p[1] > .1 else .86 if kind.get('beard') else .6) * (1 - t) + 1.08 * t + .015 * math.sin(p[0] * 23 + p[2] * 17) * t)
@@ -143,10 +145,10 @@ WF, IF = 24, 12
 out = sys.argv[1]; meta, blob, off, prev = [], [], 0, []
 for K in KINDS:
     m, J, k = person(K); F = np.concatenate(m.f); r = np.concatenate(m.r); fr = [skin(m, J, K, i / WF, True, k) for i in range(WF)] + [skin(m, J, K, i / IF, False, k) for i in range(IF)]
-    # outward winding check on the torso
-    v0 = fr[WF]; nn = normals(v0, F); c = v0 - v0.mean(0); 
-    if (nn * c)[r == 2].sum() < 0: F = F[:, [0, 2, 1]]
-    n = len(r); P = np.stack(fr); N = np.stack([normals(v, F) for v in fr]); lo, hi = P.min((0, 1)), P.max((0, 1)); stride = 2 * (P[0][r == 4][:, 2].max() - P[0][r == 4][:, 2].min() - .27)
+    n = len(r); P = np.stack(fr); N = np.stack([normals(v, F) for v in fr]); a0, a1 = m.face
+    for v, q in zip(fr, N): # light faces like a smooth egg tilted a little upward, or street lamps carve them into masks
+        c = v[a0:a1].mean(0); e_ = (v[a0:a1] - c) / [.076, .114, .094]; e_ /= np.linalg.norm(e_, axis=1)[:, None] + 1e-9; e_[:, 1] = e_[:, 1] * .55 + .22; w_ = q[a0:a1] * .3 + e_ * .7; q[a0:a1] = w_ / np.linalg.norm(w_, axis=1)[:, None]
+    lo, hi = P.min((0, 1)), P.max((0, 1)); stride = 2 * (P[0][r == 4][:, 2].max() - P[0][r == 4][:, 2].min() - .27)
     q = np.round((P - lo) / (hi - lo) * 65535).astype('<u2'); a = np.round(np.clip(N, -1, 1) * 127).astype(np.int8); pack = lambda A: (A.tobytes(), len(A.tobytes()))
     e = dict(n=K['n'], verts=n, tris=len(F), lo=lo.tolist(), hi=hi.tolist(), stride=round(float(stride), 3), walk=WF, idle=IF, at={})
     for key, arr in (('idx', F.astype('<u2')), ('reg', r.astype(np.uint8)), ('pos', q), ('nor', a)):
