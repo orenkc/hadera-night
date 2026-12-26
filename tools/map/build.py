@@ -15,8 +15,8 @@ def rows(n): return pq.read_table(f'{src}/{n}.parquet').to_pylist()
 def nm(r): return (r['names'] or {}).get('primary')
 def osm(r): return r['sources'][0]['dataset'] == 'OpenStreetMap'
 def rid(r): return (r['sources'][0].get('record_id') or '').split('@')[0]
-WORLD = box(-540, -480, 540, 430)          # everything we draw
-PLAY = box(-470, -300, 125, 290)           # full street furniture + collision detail
+WORLD = box(-1080, -850, 530, 520)          # everything we draw
+PLAY = box(-880, -650, 330, 320)           # full street furniture + collision detail
 polys = lambda g: [] if g.is_empty else [g] if g.geom_type == 'Polygon' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'Polygon']
 lines = lambda g: [] if g.is_empty else [g] if g.geom_type == 'LineString' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'LineString']
 R = lambda c: [round(v, 2) for p in c for v in p[:2]]
@@ -84,13 +84,15 @@ for r, g in blds:
         # OSM has no height here. Assumption: small lots = villas, others = 5-8 storey Bauhaus-style walk-ups.
         rnd = random.Random(rid(r)); fl = 2 if a < 260 else 3 if (r['class'] in ('kindergarten', 'school', 'commercial') or a > 1500) else rnd.choice([5, 6, 6, 7, 8])
     det = 0 if d < 45 else 1 if PLAY.intersects(p) else 2
-    JB.append(dict(id=rid(r), n=nm(r), k=r['class'], p=ring(p.exterior), f=int(fl), a=int(assumed), l=det, s=int(d < 26 and a > 450)))
+    dm = p.distance(named); shop = (d < 26 and a > 450) or (det < 2 and dm < 24 and 320 < a < 3200 and r['class'] not in ('kindergarten', 'school', 'synagogue', 'house') and random.Random(rid(r) + 's').random() < .17)
+    JB.append(dict(id=rid(r), n=nm(r), k=r['class'], p=ring(p.exterior), f=int(fl), a=int(assumed), l=det, s=int(shop)))
 lots = unary_union([shapely.buffer(g, 4.0, join_style='mitre') for r, g in blds if g.distance(heroL) < 45 or PLAY.intersects(g)])
 # hero frontages: paved plaza between building and pavement
 front = []
+SHOPID = {b['id'] for b in JB if b['s']}
 for r, g in blds:
-    if g.distance(heroL) < 26 and g.area > 450:
-        front.append(unary_union([g, heroL.intersection(g.buffer(30)).buffer(1)]).convex_hull.intersection(heroL.buffer(24)))
+    if rid(r) in SHOPID:
+        L = heroL if g.distance(heroL) < 26 else named; front.append(unary_union([g, L.intersection(g.buffer(30)).buffer(1)]).convex_hull.intersection(L.buffer(24)))
 lots = unary_union([lots] + front).difference(asph_main.buffer(3.45)).difference(serv).difference(eco.intersection(paths)).difference(B.buffer(-.4))
 lots = lots.buffer(-.4).buffer(.4).intersection(WORLD)
 
@@ -211,11 +213,32 @@ for g, c, n, _ in main:
 # lower sheets run on under higher ones, so low cameras never see through the open riser between two levels
 servT = unary_union([serv, serv.buffer(.6).intersection(unary_union([lots, walk]))]); pathT = unary_union([paths, paths.buffer(.6).intersection(unary_union([lots, walk]))])
 base = WORLD.difference(unary_union([asph.buffer(-.02), serv.buffer(-.6), walk.buffer(-.6), lots.buffer(-.6), paths.buffer(-.6), water] + [i.buffer(-.02) for i in small + medians]))
+# ---------------------------------------------------------------- pavement walking lines, bus stops, signals
+big = unary_union([Polygon(p.exterior, [i for i in p.interiors if Polygon(i).area > 1500]) for p in polys(asph_main)])
+wl = big.buffer(2.35, quad_segs=6).boundary.intersection(PLAY.buffer(-6)).difference(B.buffer(.55)).difference(unary_union([Point(t[0], t[1]).buffer(.5) for t in trees]))
+wlines = [R(l.simplify(.12).coords) for l in lines(linemerge(wl) if wl.geom_type == 'MultiLineString' else wl) if l.length > 14]
+edge = big.boundary; stops = []
+for r_ in rows('infrastructure'):
+    if r_['class'] != 'bus_stop': continue
+    q = loc(r_['geometry']).centroid
+    if not PLAY.buffer(-20).contains(q) or q.distance(big) > 9: continue
+    s_ = edge.project(q); k = edge.interpolate(s_); a, b = edge.interpolate(s_ - .6), edge.interpolate(s_ + .6); tx, ty = b.x - a.x, b.y - a.y; L = math.hypot(tx, ty) or 1; nx, ny = -ty / L, tx / L
+    if big.contains(Point(k.x + nx, k.y + ny)): nx, ny = -nx, -ny
+    if any(math.dist((k.x, k.y), t[:2]) < 18 for t in stops): continue
+    stops.append([round(k.x, 2), round(k.y, 2), round(math.atan2(-ny, -nx), 3), nm(r_)])
+def off(L, d): return [t for t in L if all(math.dist(t[:2], q[:2]) > d for q in stops)]
+trees = off(trees, 6.5); lamps = [l for l in lamps if all(math.dist(l[:2], q[:2]) > 3.2 for q in stops)]; cars = off(cars, 13)
+sig = [loc(r_['geometry']).centroid for r_ in rows('infrastructure') if r_['class'] == 'traffic_signals']; sig = [q for q in sig if PLAY.contains(q)]; sites = []
+for q in sig:
+    for t in sites:
+        if math.dist((q.x, q.y), t[0]) < 22: t[1].append((q.x, q.y)); break
+    else: sites.append([(q.x, q.y), [(q.x, q.y)]])
+signals = [[round(sum(p[0] for p in t[1]) / len(t[1]), 2), round(sum(p[1] for p in t[1]) / len(t[1]), 2), len(t[1]), 1] for t in sites]
 J = dict(meta=dict(source='OpenStreetMap contributors (ODbL) via Overture Maps 2026-12-16.0', origin=[LON, LAT], play=PLAY.bounds, world=WORLD.bounds),
     asphalt=pj(asph), service=pj(servT), walk=pj(walk), islands=pj(unary_union(small)), medians=pj(unary_union(medians)),
     lots=pj(lots), base=pj(base), paths=pj(pathT), water=pj(water, .2), park=pj(eco, .2),
     roads=[dict(p=R(g.simplify(.05).coords), c=c, n=n, id=i, o=OW[g.wkb]) for g, c, n, i in main],
-    buildings=JB, cross=cross, center=center, lamps=lamps, plamps=plamps, trees=trees, ptrees=ptrees, cars=cars, signs=signs, bars=bars)
+    buildings=JB, cross=cross, center=center, lamps=lamps, plamps=plamps, trees=trees, ptrees=ptrees, cars=cars, signs=signs, bars=bars, walks=wlines, stops=stops, signals=signals)
 json.dump(J, open(out, 'w'), ensure_ascii=False, separators=(',', ':'))
 print({k: len(v) for k, v in J.items() if isinstance(v, list)}, 'bytes', len(json.dumps(J)))
 print('hero buildings', sum(b['l'] == 0 for b in JB), 'floors known', sum(1 - b['a'] for b in JB), 'of', len(JB))

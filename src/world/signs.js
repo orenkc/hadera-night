@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import opentype from 'opentype.js';
 import { Geo } from './geo.js';
+import { toGeometry } from './geometry.js';
 export const SHOPS = [   // k = interior tile (0 pizza, 1 sushi/fish, 2 bakery/café, 3 minimarket)
   { t: 'פיצה ירח מלא', c: '#ff5a2a', c2: '#ffd23a', bg: '#1c0f0b', f: 'secular-one', style: 'neon', k: 0, awn: '#8c1f14', blade: 'פיצה' },
   { t: 'קפה ינשופים', c: '#ffc46b', bg: '#20150c', f: 'suez-one', style: 'letters', k: 2, cafe: 1, awn: '#1f4a3a', blade: 'קפה' },
@@ -13,11 +14,22 @@ export const SHOPS = [   // k = interior tile (0 pizza, 1 sushi/fish, 2 bakery/c
   { t: 'פלאפל סהר', c: '#8dff4a', c2: '#ffffff', bg: '#10180c', f: 'varela-round', style: 'neon', k: 0 },
   { t: 'גלידה בגשם', c: '#7fd4ff', c2: '#ff7fd0', bg: '#101420', f: 'varela-round', style: 'neon', k: 2, cafe: 1, blade: 'גלידה' },
   { t: 'מרקים של זהרה', c: '#ff9a4a', bg: '#241510', f: 'suez-one', style: 'letters', k: 2 },
+  { t: 'טוסט במגהץ', c: '#ff7a3a', c2: '#fff0c0', bg: '#1a100a', f: 'secular-one', style: 'neon', k: 2, cafe: 1, blade: 'טוסט' },
+  { t: 'חומוס השכנים', c: '#ffd98a', bg: '#1d3324', f: 'rubik', style: 'letters', k: 0, awn: '#2c5a3a', blade: 'חומוס' },
+  { t: 'סינית של שבת', c: '#ff3a30', c2: '#ffd24a', bg: '#190808', f: 'karantina', style: 'neon', k: 1, blade: 'נודלס' },
+  { t: 'פיצוחי הלילה', c: '#ffffff', bg: '#7a1f3a', f: 'rubik', style: 'box', k: 3, blade: '24' },
+  { t: 'סביח בסוף העולם', c: '#c08aff', c2: '#8dffcf', bg: '#120c1c', f: 'varela-round', style: 'neon', k: 0, cafe: 1, blade: 'סביח' },
+  { t: 'קצפת וחברים', c: '#ffb0d8', bg: '#2a1420', f: 'suez-one', style: 'letters', k: 2, awn: '#a34a78' },
+  { t: 'מוקפץ ושקט', c: '#58ffd0', c2: '#ff6a9a', bg: '#08161a', f: 'secular-one', style: 'neon', k: 1 },
+  { t: 'שניצל בחלה', c: '#ffc04a', bg: '#26140a', f: 'suez-one', style: 'letters', k: 0, awn: '#8a5a1f', blade: 'שניצל' },
+  { t: 'מיץ של אתמול', c: '#a4ff3a', c2: '#ff9a3a', bg: '#0e1808', f: 'varela-round', style: 'neon', k: 3, blade: 'מיץ' },
+  { t: 'לחם ומשהו', c: '#ffe6b8', bg: '#33241a', f: 'suez-one', style: 'letters', k: 2, awn: '#6a4a2a' },
 ];
 export async function buildSigns(list, M, lights) {
   const fonts = Object.fromEntries(await Promise.all(['secular-one', 'suez-one', 'rubik', 'karantina', 'varela-round'].map(async f => [f, opentype.parse(await (await fetch(`./fonts/${f}.ttf`)).arrayBuffer())])));
-  const glow = new Geo(), side = new Geo(), root = new THREE.Group(), blades = [];
-  for (const s of list) {
+  let glow, side; const root = new THREE.Group(), blades = [];
+  const by = new Map(); for (const s of list) { const k = `${Math.floor(s.pos[0] / 90)},${Math.floor(s.pos[2] / 90)}`; (by.get(k) || by.set(k, []).get(k)).push(s); } M.glowdisc.side = THREE.DoubleSide;
+  for (const sub of by.values()) { glow = new Geo(); side = new Geo(); for (const s of sub) {
     const font = fonts[s.f], chars = [...s.t].reverse(), U = 1 / font.unitsPerEm; let x = 0; const gl = chars.map(ch => { const g = font.charToGlyph(ch), o = { g, x }; x += g.advanceWidth * U * (s.style === 'neon' ? 1.08 : 1.03); return o; });
     const maxH = s.f === 'karantina' ? .84 : .62, size = Math.min(maxH, s.w / x), W = x * size, R = [s.n[1], -s.n[0]], cap = .62 * size * (s.f === 'karantina' ? .8 : 1);   // R = viewer's right
     const P = (a, b, d) => [s.pos[0] + R[0] * a + s.n[0] * d, s.pos[1] + b, s.pos[2] + R[1] * a + s.n[1] * d], N = (a, b, d) => [R[0] * a + s.n[0] * d, b, R[1] * a + s.n[1] * d];
@@ -35,7 +47,7 @@ export async function buildSigns(list, M, lights) {
       if (s.blade) blades.push({ s, P, N, R });
     }
   }
-  const mg = new THREE.Mesh(glow.build(), M.glowdisc); M.glowdisc.side = THREE.DoubleSide; root.add(mg); if (side.i.length) root.add(new THREE.Mesh(side.build(), M.trim));
+  if (glow.i.length) root.add(new THREE.Mesh(toGeometry(glow.raw(true)), M.glowdisc)); if (side.i.length) root.add(new THREE.Mesh(toGeometry(side.raw(true)), M.trim)); }
   // projecting lightboxes, readable from down the street
   if (blades.length) {
     const c = document.createElement('canvas'), S = 512, uniq = [...new Map(blades.map(b => [b.s.t, b.s])).values()], n = uniq.length; c.width = S * n; c.height = S; const g = c.getContext('2d'); g.direction = 'rtl'; g.textAlign = 'center'; const face = new Geo(), sh = new Geo();
@@ -47,7 +59,7 @@ export async function buildSigns(list, M, lights) {
       const a = s.w / 2 + .12, d0 = .25, d1 = 1.15, y0 = .55, y1 = 1.45, th = .07, u0 = i / n, u1 = (i + 1) / n; for (const sg of [-1, 1]) { const A = a + sg * th, C = sg > 0 ? [P(A, y0, d1), P(A, y0, d0), P(A, y1, d0), P(A, y1, d1)] : [P(A, y0, d0), P(A, y0, d1), P(A, y1, d1), P(A, y1, d0)]; face.quad(C, N(sg, 0, 0), [[u0, 0], [u1, 0], [u1, 1], [u0, 1]], [1, 1, 1]); }
       const K = [.03, .03, .03]; sh.quad([P(a - th, y0, d1), P(a + th, y0, d1), P(a + th, y1, d1), P(a - th, y1, d1)], N(0, 0, 1), [[0, 0], [1, 0], [1, 1], [0, 1]], K); sh.quad([P(a - th, y1, d1), P(a + th, y1, d1), P(a + th, y1, d0), P(a - th, y1, d0)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], K); sh.quad([P(a - th, y0, d0), P(a + th, y0, d0), P(a + th, y0, d1), P(a - th, y0, d1)], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], K); for (const y of [.75, 1.25]) sh.quad([P(a, y, 0), P(a, y, d0), P(a, y + .04, d0), P(a, y + .04, 0)], N(1, 0, 0), [[0, 0], [1, 0], [1, 1], [0, 1]], K);
     });
-    const t = new THREE.CanvasTexture(c); root.add(new THREE.Mesh(face.build(), M.decal(t, { glow: 3.2 })), new THREE.Mesh(sh.build(), M.trim));
+    const t = new THREE.CanvasTexture(c); root.add(new THREE.Mesh(toGeometry(face.raw(true)), M.decal(t, { glow: 3.2 })), new THREE.Mesh(toGeometry(sh.raw(true)), M.trim));
   }
   return root;
 }
@@ -57,5 +69,5 @@ export function namePlates(signs, M, NAMES) {
   u.forEach((n, i) => { const x = (i % 2) * W, y = (i >> 1) * H; g.fillStyle = '#123a86'; g.fillRect(x, y, W, H); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(x + 9, y + 9, W - 18, H - 18); g.fillStyle = '#fff'; g.direction = 'rtl'; let z = 84; do { g.font = `700 ${z}px Heebo`; z -= 4; } while (g.measureText(n).width > W - 60); g.fillText(n, x + W / 2, y + 72); g.direction = 'ltr'; g.font = '500 34px Heebo'; g.fillText(NAMES[n] || '', x + W / 2, y + 144); });
   const G = new Geo(), rows = Math.ceil(u.length / 2), W1 = [1, 1, 1];
   for (const { s, n, k } of all) { const i = u.indexOf(n), a = -s[2] + k * Math.PI / 2, cx = Math.cos(a), sx = -Math.sin(a), y = 2.7 - k * .4, U0 = (i % 2) / 2, V1 = 1 - (i >> 1) / rows, V0 = V1 - 1 / rows; for (const f of [-1, 1]) { const nx = sx * f, nz = -cx * f, o = .013, P = (l, h) => [s[0] + cx * l + nx * o, y + h, s[1] + sx * l + nz * o], A = f > 0 ? [.96, .04] : [.04, .96]; G.quad([P(A[0], -.165), P(A[1], -.165), P(A[1], .165), P(A[0], .165)], [nx, 0, nz], [[U0, V0], [U0 + .5, V0], [U0 + .5, V1], [U0, V1]], W1); } }
-  return { mesh: new THREE.Mesh(G.build(), M.decal(new THREE.CanvasTexture(c), { glow: .05 })), all };
+  return { mesh: new THREE.Mesh(toGeometry(G.raw(true)), M.decal(new THREE.CanvasTexture(c), { glow: .05 })), all };
 }

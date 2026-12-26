@@ -1,30 +1,29 @@
 import * as THREE from 'three/webgpu';
 import { LAYER_NOREFLECT, LAYER_REFLECT } from '../render/materials.js';
+import { uberGeometry } from '../render/uber.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const L = new GLTFLoader();
 export const loadGLB = u => L.loadAsync(u).then(g => { g.scene.updateMatrixWorld(true); return g.scene; });
-/** collect {geo, mat} parts of a named node, baked into the space of its root */
-export function parts(scene, name, pick) {
-  const n = scene.getObjectByName(name); if (!n) throw new Error('missing model ' + name); const o = [];
-  n.traverse(m => { if (m.isMesh) { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); o.push({ geo: g, mat: pick(m.material.name), name: m.material.name }); } }); return o;
-}
-const _v = new THREE.Vector3();
+/** collect the parts of a named node, baked into the space of its root */
+export function parts(scene, name) { const n = scene.getObjectByName(name); if (!n) throw new Error('missing model ' + name); const o = []; n.traverse(m => { if (m.isMesh) { const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); o.push({ geo: g, name: m.material.name }); } }); return o; }
+/** parts -> draws: everything described in def is fused into one mesh, special materials stay separate */
+export function fuse(ps, def, special, mat) { const u = ps.filter(p => def[p.name]), o = ps.filter(p => !def[p.name]).map(p => ({ geo: p.geo, mat: special(p.name) })); if (u.length) o.unshift({ geo: uberGeometry(u.map(p => ({ geo: p.geo, d: def[p.name] }))), mat }); return o; }
+const CELL = 48;
 export class Inst {          // instanced prop with near/far meshes; the visible subset is repacked as the rider moves
-  constructor(root, items, hi, lo, { near = 30, far = 220, shadow = true, layer = 0, proxy = false } = {}) {
-    this.items = items; this.near = near; this.far = far; this.sets = [hi, lo].map((ps, k) => {
-      if (!ps) return null; const n = Math.max(1, items.length), im = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16), sd = new THREE.InstancedBufferAttribute(new Float32Array(n), 1), col = items[0]?.c ? new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3) : null; im.setUsage(THREE.DynamicDrawUsage); sd.setUsage(THREE.DynamicDrawUsage);
-      const ms = ps.map(p => { p.geo.setAttribute('iseed', sd); const m = new THREE.InstancedMesh(p.geo, p.mat, n); m.instanceMatrix = im; if (col && p.tint) m.instanceColor = col; m.frustumCulled = false; m.castShadow = shadow && k === 0; m.receiveShadow = k === 0; m.layers.set(proxy && k === 0 ? LAYER_NOREFLECT : p.layer ?? layer); m.count = 0; m.visible = false; root.add(m); return m; }); return { ms, im, sd, col };
+  constructor(root, items, hi, lo, { near = 30, far = 220, shadow = true, layer = 0, proxy = false, cap = 900, live = false } = {}) {
+    Object.assign(this, { items, near, far, live }); const n = this.cap = Math.max(1, Math.min(cap, items.length)); if (!live) { this.cells = new Map(); for (const it of items) { const k = Math.floor(it.x / CELL) * 4096 + Math.floor(it.z / CELL); (this.cells.get(k) || this.cells.set(k, []).get(k)).push(it); } this.cl = [...this.cells].map(([k, L]) => ({ L, x: (Math.floor(k / 4096 + .5) + .5) * CELL, z: 0, r: 0 })); for (const c of this.cl) { let x = 0, z = 0; for (const i of c.L) { x += i.x; z += i.z; } c.x = x / c.L.length; c.z = z / c.L.length; for (const i of c.L) c.r = Math.max(c.r, Math.hypot(i.x - c.x, i.z - c.z)); } }
+    this.sets = [hi, lo].map((ps, k) => {
+      if (!ps) return null; const im = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16), ib = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); im.setUsage(THREE.DynamicDrawUsage); ib.setUsage(THREE.DynamicDrawUsage); ib.array.fill(1);
+      const mk = (p, lay, sh) => { const g = p.geo.clone(); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(ib, 4, 4)); const m = new THREE.InstancedMesh(g, p.mat, n); m.instanceMatrix = im; m.frustumCulled = false; m.castShadow = sh; m.receiveShadow = k === 0 && lay !== LAYER_REFLECT; m.layers.set(lay); m.count = 0; m.visible = false; root.add(m); return m; };
+      const ms = ps.map(p => mk(p, proxy && k === 0 ? LAYER_NOREFLECT : layer, shadow && k === 0)); if (proxy && k === 0) lo.forEach(p => ms.push(mk(p, LAYER_REFLECT, false)));   // near props are mirrored in the wet road by their light version
+      return { ms, im, ib };
     });
-    // near props are mirrored in the wet road by their light version: same transforms, reflection camera only
-    if (proxy) lo.forEach(p => { const s = this.sets[0], g = p.geo.clone(); g.setAttribute('iseed', s.sd); const m = new THREE.InstancedMesh(g, p.mat, Math.max(1, items.length)); m.instanceMatrix = s.im; m.frustumCulled = false; m.count = 0; m.visible = false; m.layers.set(LAYER_REFLECT); root.add(m); s.ms.push(m); });
   }
   update(p, dir) {
-    const n = [0, 0];
-    this.items.forEach(it => {
-      const dx = it.x - p.x, dz = it.z - p.z, d = Math.hypot(dx, dz); if (d > this.far) return; const a = dx * dir.x + dz * dir.z; if (d > 18 && a < d * .38) return;
-      let k = d < this.near || !this.sets[1] ? 0 : 1; const s = this.sets[k]; if (!s) return; const i = n[k]++; s.im.array.set(it.m, i * 16); s.sd.array[i] = it.s; if (s.col) s.col.array.set(it.c, i * 3);
-    });
-    this.sets.forEach((s, k) => { if (!s) return; s.im.needsUpdate = s.sd.needsUpdate = true; if (s.col) s.col.needsUpdate = true; for (const m of s.ms) { m.count = n[k]; m.visible = n[k] > 0; } });
+    const n = [0, 0], F = this.far, S = this.sets, put = it => {
+      const dx = it.x - p.x, dz = it.z - p.z, d = Math.sqrt(dx * dx + dz * dz); if (d > F) return; if (d > 18 && dx * dir.x + dz * dir.z < d * .38) return; const k = d < this.near || !S[1] ? 0 : 1, s = S[k]; if (!s || n[k] >= this.cap) return; const i = n[k]++; s.im.array.set(it.m, i * 16); const a = s.ib.array, o = i * 8, c = it.c; if (c) { a[o] = c[0]; a[o + 1] = c[1]; a[o + 2] = c[2]; } a[o + 3] = it.s; a[o + 4] = it.roll || 0; a[o + 5] = it.brake || 0; a[o + 6] = it.state || 0; a[o + 7] = it.x4 || 0; };
+    if (this.live) for (const it of this.items) { if (it.m) put(it); } else for (const c of this.cl) { const dx = c.x - p.x, dz = c.z - p.z, d = Math.sqrt(dx * dx + dz * dz); if (d - c.r > F || d - c.r > 18 && dx * dir.x + dz * dir.z < -c.r) continue; for (const it of c.L) put(it); }
+    S.forEach((s, k) => { if (!s) return; if (n[k]) { s.im.clearUpdateRanges(); s.im.addUpdateRange(0, n[k] * 16); s.im.needsUpdate = true; s.ib.clearUpdateRanges(); s.ib.addUpdateRange(0, n[k] * 8); s.ib.needsUpdate = true; } for (const m of s.ms) { m.count = n[k]; m.visible = n[k] > 0; } });
   }
 }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);

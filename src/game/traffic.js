@@ -28,7 +28,7 @@ export class Traffic {
       for (const q of this.cars) if (q !== c && Math.abs(q.x - c.x) + Math.abs(q.z - c.z) < 32) { const same = Math.cos(q.a - c.a); if (same > -.3 && !(same < .5 && q.stuck > c.stuck)) look(q.x, q.z, 1.75, q); } look(p.x, p.z, 1.25, 'rider');
       c.v += Math.max(-7.5 * dt, Math.min(2.3 * dt, want - c.v)); if (c.v < .02) c.v = 0; c.stuck = c.v < .4 ? c.stuck + dt : 0;
       if (block === 'rider' && c.v < 1.5) { c.honk += dt; if (c.honk > 1.6) { c.honk = -4 - this.R() * 4; this.ev.push({ k: 'honk', c }); } } else c.honk = Math.min(c.honk + dt, 0);
-      c.a = wrap(c.a + Math.max(-1, Math.min(1, Math.tan(Math.max(-.62, Math.min(.62, e * 1.7))) * c.v / 2.7)) * dt * (1 + c.v * .05)); c.vx = Math.cos(c.a) * c.v; c.vz = Math.sin(c.a) * c.v; c.x += c.vx * dt; c.z += c.vz * dt;
+      c.a = wrap(c.a + Math.max(-1, Math.min(1, Math.tan(Math.max(-.62, Math.min(.62, e * 1.7))) * c.v / 2.7)) * dt * (1 + c.v * .05)); c.vx = Math.cos(c.a) * c.v; c.vz = Math.sin(c.a) * c.v; c.x += c.vx * dt; c.z += c.vz * dt; c.dist = (c.dist || 0) + c.v * dt; c.brake = want < c.v - .6 || c.v < .3 ? 1 : 0;
       // ---- near miss: smallest gap between bike and bodywork during one pass, paid when the gap opens again
       c.cool = Math.max(0, c.cool - dt); if (D < 9) {
         let gap = 9; for (const o of [.7, 0, -.7]) { const dx = ride.x + p.fx * o - c.x, dz = ride.z + p.fz * o - c.z, U = Math.abs(dx * C + dz * S) - c.hl, V = Math.abs(-dx * S + dz * C) - c.hw; gap = Math.min(gap, Math.hypot(Math.max(0, U), Math.max(0, V))); }

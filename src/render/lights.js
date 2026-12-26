@@ -28,17 +28,9 @@ export class CityLights {
     const tex = (d, w, h, linear) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, linear ? THREE.HalfFloatType : THREE.FloatType); t.minFilter = t.magFilter = linear ? THREE.LinearFilter : THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
     this.lightTex = tex(this.data, W, 3);
     const { nx, nz } = this, g = new Float32Array(nx * PER_CELL * nz).fill(-1), amb = new Uint16Array(nx * nz * 4), H = THREE.DataUtils.toHalfFloat;
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const cx = this.x0 + (i + .5) * CELL, cz = this.z0 + (j + .5) * CELL, c = [], a = [0, 0, 0];
-      for (const l of this.list) {
-        const dx = l.pos.x - cx, dz = l.pos.z - cz, d = Math.hypot(dx, dz);
-        if (d < l.radius + CELL * .75) c.push([l.power / (Math.max(0, d - 2) ** 2 + 12), l.id]);
-        if (d < 60) { const k = l.power / (d * d + 90) * Math.max(0, 1 - d / 60); a[0] += l.color.r * k; a[1] += l.color.g * k; a[2] += l.color.b * k; }
-      }
-      c.sort((p, q) => q[0] - p[0]);
-      for (let k = 0; k < Math.min(PER_CELL, c.length); k++) g[(j * nx + i) * PER_CELL + k] = c[k][1];
-      amb.set([H(a[0]), H(a[1]), H(a[2]), H(1)], (j * nx + i) * 4);
-    }
+    const near = Array.from({ length: nx * nz }, () => []), A = new Float32Array(nx * nz * 3);
+    for (const l of this.list) { const R = Math.ceil(60 / CELL), ci = Math.floor((l.pos.x - this.x0) / CELL), cj = Math.floor((l.pos.z - this.z0) / CELL); for (let j = Math.max(0, cj - R); j <= Math.min(nz - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) { const d = Math.hypot(l.pos.x - this.x0 - (i + .5) * CELL, l.pos.z - this.z0 - (j + .5) * CELL), q = j * nx + i; if (d < l.radius + CELL * .75) near[q].push([l.power / (Math.max(0, d - 2) ** 2 + 12), l.id]); if (d < 60) { const k = l.power / (d * d + 90) * (1 - d / 60); A[q * 3] += l.color.r * k; A[q * 3 + 1] += l.color.g * k; A[q * 3 + 2] += l.color.b * k; } } }
+    near.forEach((c, q) => { c.sort((a, b) => b[0] - a[0]); for (let k = 0; k < Math.min(PER_CELL, c.length); k++) g[q * PER_CELL + k] = c[k][1]; amb.set([H(A[q * 3]), H(A[q * 3 + 1]), H(A[q * 3 + 2]), H(1)], q * 4); });
     { const t = this.gridTex = new THREE.DataTexture(g, nx * PER_CELL, nz, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; } this.ambTex = tex(amb, nx, nz, true);
     this.ambient = uniform(.03);
     return this;

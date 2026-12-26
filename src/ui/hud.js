@@ -4,7 +4,7 @@ const txt = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textCont
 const WHY = { turn: 'פנייה חדה', slide: 'החלקה', brake: 'בלימה חזקה', kerb: 'אבן שפה', crash: 'התרסקות' };
 export class Hud {
   constructor(map) {
-    this.map = map; this.c = $('map'); this.g = this.c.getContext('2d'); this.k = 0; const S = 2.6, [x0, z0, x1, z1] = map.meta.world; this.S = S; this.x0 = x0; this.z0 = z0; const b = this.base = document.createElement('canvas'); b.width = (x1 - x0) * S; b.height = (z1 - z0) * S; const g = b.getContext('2d'); g.scale(S, S); g.translate(-x0, -z0);
+    this.map = map; this.c = $('map'); this.g = this.c.getContext('2d'); this.k = 0; const S = 1.7, [x0, z0, x1, z1] = map.meta.world; this.S = S; this.x0 = x0; this.z0 = z0; const b = this.base = document.createElement('canvas'); b.width = (x1 - x0) * S; b.height = (z1 - z0) * S; const g = b.getContext('2d'); g.scale(S, S); g.translate(-x0, -z0);
     const fill = (L, c) => { g.fillStyle = c; for (const p of L) { g.beginPath(); for (const r of [p.o, ...p.h]) { for (let i = 0; i < r.length; i += 2) g[i ? 'lineTo' : 'moveTo'](r[i], r[i + 1]); g.closePath(); } g.fill('evenodd'); } }; g.fillStyle = '#0b1020'; g.fillRect(x0, z0, x1 - x0, z1 - z0); fill(map.park, '#10261f'); fill(map.water, '#17456b'); fill(map.buildings.map(q => ({ o: q.p, h: [] })), '#262f49'); fill(map.service, '#39425c'); fill(map.asphalt, '#77819a'); this.segs = map.roads.filter(r => r.n);
     $('padkeys').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0].map(k => `<button data-k="${k}">${k}</button>`).join(''); this.pops = [];
   }
@@ -41,7 +41,7 @@ export class Hud {
     if (this.k % 2) return; this.drawMap(r, G);
   }
   drawMap(r, G) {
-    const g = this.g, W = this.c.width, z = 1.25, px = this.S * z, C = Math.cos(r.h), Sn = Math.sin(r.h), at = (x, y) => { const a = (x - r.x) * px, b = (y - r.z) * px; return [W / 2 + a * C - b * Sn, W * .6 + a * Sn + b * C]; };
+    const g = this.g, W = this.c.width, z = 1.9, px = this.S * z, C = Math.cos(r.h), Sn = Math.sin(r.h), at = (x, y) => { const a = (x - r.x) * px, b = (y - r.z) * px; return [W / 2 + a * C - b * Sn, W * .6 + a * Sn + b * C]; };
     g.save(); g.clearRect(0, 0, W, W); g.translate(W / 2, W * .6); g.rotate(r.h); g.scale(z, z); g.drawImage(this.base, -(r.x - this.x0) * this.S, -(r.z - this.z0) * this.S); g.restore();
     const t = G.shift.target, drop = G.shift.carrying, colr = drop ? '#6fd0ff' : '#c9f227'; if (t && G.route) { g.lineJoin = g.lineCap = 'round'; for (const [w, c] of [[19, '#0b0f24'], [11, colr]]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(...at(r.x, r.z)); G.route.pts.forEach((p, i) => { if (i || G.route.pts.length === 1) g.lineTo(...at(...p)); }); g.lineTo(...at(t.x, t.z)); g.stroke(); } }
     for (const c of G.traffic.cars) { const p = at(c.x, c.z); if (p[0] < 0 || p[1] < 0 || p[0] > W || p[1] > W) continue; g.fillStyle = '#fff'; g.beginPath(); g.arc(p[0], p[1], 5.5, 0, 7); g.fill(); }

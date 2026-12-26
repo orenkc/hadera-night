@@ -35,7 +35,7 @@ const nz = (p, s) => texture(TEX.noise, p.mul(s));
 const toView = n => normalize(cameraViewMatrix.mul(vec4(n, 0)).xyz);
 
 export function makeMaterials(lights, opts) {
-  const M = {}, city = o => lights.node(o);
+  const M = { lights }, city = o => lights.node(o);
   // ------------------------------------------------ planar reflection shared by every ground surface
   const plane = new THREE.Object3D(); plane.rotation.x = -Math.PI / 2; plane.position.y = .012; M.reflectorTarget = plane;
   const refl = reflector({ target: plane, resolutionScale: opts.reflScale, generateMipmaps: true, bounces: false });
@@ -113,6 +113,8 @@ export function makeMaterials(lights, opts) {
     m.roughnessNode = float(.48); const N = normalWorld; m.normalNode = toView(normalize(N.add(vec3(0, 1, 0).mul(f.sub(.45).mul(1.5).mul(far.oneMinus()))))); m.emissiveNode = city(); }
   { // roll-down steel shop shutter
     const m = M.roll = new THREE.MeshStandardNodeMaterial(), f = fract(uv().y.div(.085)), n = nz(uv(), .3); m.colorNode = vec4(tint.mul(mix(.35, 1, smoothstep(0, .2, f))).mul(mix(.6, 1.1, n.r)), 1); m.metalnessNode = float(.55); m.roughnessNode = mix(float(.32), float(.6), n.g); m.normalNode = toView(normalize(normalWorld.add(vec3(0, 1, 0).mul(cos(f.mul(Math.PI * 2)).mul(.45))))); m.emissiveNode = city(); }
+  { // everything beyond the detailed blocks: vertex colour with the plaster's broad staining
+    const m = M.far = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), P = positionWorld, h = P.x.add(P.z), st = nz(vec2(h.mul(.42), P.y.mul(.018)), 1), bl = nz(vec2(h, P.y), .055); m.colorNode = vec4(tint.mul(.78).mul(mix(.8, 1.06, bl.r)).mul(mix(vec3(1), vec3(.62, .58, .52), smoothstep(.52, .8, st.r).mul(smoothstep(.3, .62, bl.g)).mul(.75))), 1); m.roughnessNode = float(.8); m.emissiveNode = city({ spec: 0 }); }
   { const m = M.glowdisc = new THREE.MeshBasicNodeMaterial(); m.colorNode = vec4(tint, 1); }
   // glass with a ray-traced room behind each pane
   M.makeGlass = (atlas) => {

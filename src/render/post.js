@@ -62,14 +62,15 @@ export function buildPost(renderer, scene, camera, lights, opts) {
   })();
   pipe.outputColorTransform = false; pipe.outputNode = final;
 
-  const v = new THREE.Vector3(), f = new THREE.Vector3();
+  const v = new THREE.Vector3(), f = new THREE.Vector3(); let near = null;
   return {
     pipe, U, scenePass: sp, bloom: bl,
     update() {
       camera.updateMatrixWorld(); U.invProj.value.copy(camera.projectionMatrixInverse); U.camWorld.value.copy(camera.matrixWorld); U.camPos.value.setFromMatrixPosition(camera.matrixWorld);
       camera.getWorldDirection(f);
+      const cp = U.camPos.value; if (!near || near.n !== lights.list.length || cp.distanceToSquared(near.p) > 200) { near = { p: cp.clone(), n: lights.list.length, L: lights.list.filter(l => l.haze && (l.live || Math.abs(l.pos.x - cp.x) < 250 && Math.abs(l.pos.z - cp.z) < 250)) }; }
       const c = [];
-      for (const l of lights.list) {
+      for (const l of near.L) {
         v.copy(l.pos).sub(U.camPos.value); const d = v.length(), a = v.dot(f);
         if (a < -14 || d > 230 || !l.haze) continue;
         c.push([l.power * l.haze / (d + 6) * (a < 0 ? .5 : 1), l]);
