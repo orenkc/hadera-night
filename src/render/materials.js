@@ -13,7 +13,7 @@ export async function loadTextures(slots, aniso, base = './textures/') {
     TEX[s] = { c, n, r };
   }));
   const [lc, ln] = await Promise.all([loadT(base + 'leaf/leaf_color.webp'), loadT(base + 'leaf/leaf_normal.webp')]);
-  lc.colorSpace = THREE.SRGBColorSpace; lc.anisotropy = ln.anisotropy = aniso; lc.flipY = ln.flipY = false; TEX.leaf = { c: lc, n: ln };
+  lc.colorSpace = THREE.SRGBColorSpace; lc.anisotropy = ln.anisotropy = aniso; lc.flipY = ln.flipY = false; lc.wrapS = lc.wrapT = ln.wrapS = ln.wrapT = THREE.RepeatWrapping; TEX.leaf = { c: lc, n: ln };
   TEX.noise = noiseTexture();
 }
 function noiseTexture(N = 256) {           // 4 independent tileable fbm channels
@@ -80,13 +80,13 @@ export function makeMaterials(lights, opts) {
     m.emissiveNode = city({ spec: smoothstep(.07, .24, rr) }).add(reflection(rr, vec3(Nw.x.mul(bump), Nw.y, Nw.z.mul(bump)), rs));
     m.envMapIntensity = 0; return m;
   };
-  M.asphalt = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .47, wetRough: .4, dark: .36, normal: .9, crackle: 1 });
+  M.asphalt = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .435, wetRough: .4, dark: .36, normal: .9, crackle: 1 });
   M.service = ground({ slot: 'asphalt', scale: 1 / 3, rot: .5, tint: [1.05, 1.03, 1.08], puddle: .45, wetRough: .55, dark: .55, normal: .9, crackle: 1 });
   M.walk = ground({ slot: 'pavers', scale: 1 / 2.5, tint: [1.15, 1.2, 1.3], puddle: .4, wetRough: .4, dark: .42, normal: .9, refl: .95 });
   M.plaza = ground({ slot: 'plaza', scale: 1 / 1.8, rot: .3, tint: [.95, .98, 1.05], puddle: .4, wetRough: .42, dark: .45, normal: .8, refl: .95 });
   M.path = ground({ slot: 'pavers', scale: 1 / 2.5, rot: .8, tint: [1.5, 1.15, .95], puddle: .36, wetRough: .55, dark: .6 });
   M.grass = ground({ slot: 'grass', scale: 1 / 2, tint: [.22, .36, .22], wetRough: .85, dark: .7, normal: 1.2, refl: .06 });
-  M.paint = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .47, wetRough: .5, dark: .66, normal: .8, paint: [.6, .6, .57] });
+  M.paint = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .435, wetRough: .5, dark: .66, normal: .8, paint: [.6, .6, .57] });
   M.paint.polygonOffset = true; M.paint.polygonOffsetFactor = -2; M.paint.polygonOffsetUnits = -2;
   // kerb stones, painted per vertex (grey / red-white / blue-white, as on Israeli streets)
   { const m = M.curb = new THREE.MeshStandardNodeMaterial(), T = TEX.concrete, u = uv(), n = nz(positionWorld.xz.add(positionWorld.y), .6);
@@ -148,12 +148,15 @@ export function makeMaterials(lights, opts) {
     m.emissiveNode = interior().mul(F.oneMinus()).add(city({ spec: 1 })); return m;
   };
   // ------------------------------------------------ foliage, bark
-  M.foliage = (() => {
+  const leafy = (light, k = 1) => {
     const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: .42 }), t = texture(TEX.leaf.c, uv()), n = texture(TEX.leaf.n, uv()).xyz.mul(2).sub(1), v = nz(positionWorld.xz.add(positionWorld.y.mul(.7)), .21);
     m.colorNode = vec4(t.rgb.mul(mix(vec3(.33, .58, .31), vec3(.5, .74, .38), v.r)), t.a); m.roughnessNode = float(.34);
-    m.normalNode = toView(normalize(normalWorld.mul(faceDirection).add(vec3(n.x, n.y, n.x.mul(-.6)).mul(.55)))); m.emissiveNode = city({ wrap: .35, back: .3, spec: .008, cap: 1.5 }); m.envMapIntensity = 0;
+    m.normalNode = toView(normalize(normalWorld.mul(faceDirection).add(vec3(n.x, n.y, n.x.mul(-.6)).mul(.55)))); m.emissiveNode = city(light); m.envMapIntensity = 0;
     const sway = sin(time.mul(1.1).add(positionLocal.x.mul(1.3)).add(positionLocal.z)).mul(.018).add(sin(time.mul(2.7).add(positionLocal.y.mul(3)).add(positionLocal.x.mul(5))).mul(.008));
-    m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(1.2, 4, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; })();
+    m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(1.2, 4, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; };
+  M.foliage = leafy({ wrap: .35, back: .3, spec: .008, cap: .8 }); { // clipped hedge: two layers of leaf sprays wrapped round a box, shaded by their own depth
+    const m = M.hedge = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), p = positionWorld, n = abs(normalWorld), u = n.y.greaterThan(.6).select(p.xz, n.x.greaterThan(n.z).select(p.zy, p.xy)), a = texture(TEX.leaf.c, u.mul(1.15)), b = texture(TEX.leaf.c, u.mul(1.7).add(vec2(.37, .61)).yx), v = nz(p.xz, .23).r; let c = mix(vec3(.016, .034, .014), b.rgb.mul(vec3(.42, .72, .36)), b.a); c = mix(c, a.rgb.mul(mix(vec3(.62, 1.15, .52), vec3(.95, 1.5, .7), v)), a.a.mul(.92));
+    m.colorNode = vec4(c, 1); m.roughnessNode = float(.8); const N = texture(TEX.leaf.n, u.mul(1.15)).xyz.mul(2).sub(1).mul(a.a); m.normalNode = toView(normalize(normalWorld.add(vec3(N.x, N.y, N.x.negate()).mul(.7)))); m.emissiveNode = city({ wrap: .7, spec: .02 }); }
   { const m = M.bark = new THREE.MeshStandardNodeMaterial(), T = TEX.bark, u = positionLocal.xzy; const p = positionLocal;
     const s = vec2(p.x.add(p.z).mul(1.6), p.y.mul(.55)); m.colorNode = vec4(texture(T.c, s).rgb.mul(vec3(.72, .86, 1.05)).mul(mix(.45, .95, nz(positionWorld.xz.add(positionWorld.y), .6).r)), 1); m.roughnessNode = float(.62); const bn = texture(T.n, s).xy.mul(2).sub(1), bw = normalWorld; m.normalNode = toView(normalize(bw.add(normalize(vec3(bw.z, .001, bw.x.negate())).mul(bn.x)).add(vec3(0, bn.y, 0)))); m.emissiveNode = city(); }
   // ------------------------------------------------ hard-surface props and vehicles

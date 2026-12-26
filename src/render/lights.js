@@ -32,7 +32,7 @@ export class CityLights {
     for (const l of this.list) { const R = Math.ceil(60 / CELL), ci = Math.floor((l.pos.x - this.x0) / CELL), cj = Math.floor((l.pos.z - this.z0) / CELL); for (let j = Math.max(0, cj - R); j <= Math.min(nz - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) { const d = Math.hypot(l.pos.x - this.x0 - (i + .5) * CELL, l.pos.z - this.z0 - (j + .5) * CELL), q = j * nx + i; if (d < l.radius + CELL * .75) near[q].push([l.power / (Math.max(0, d - 2) ** 2 + 12), l.id]); if (d < 60) { const k = l.power / (d * d + 90) * (1 - d / 60); A[q * 3] += l.color.r * k; A[q * 3 + 1] += l.color.g * k; A[q * 3 + 2] += l.color.b * k; } } }
     near.forEach((c, q) => { c.sort((a, b) => b[0] - a[0]); for (let k = 0; k < Math.min(PER_CELL, c.length); k++) g[q * PER_CELL + k] = c[k][1]; amb.set([H(A[q * 3]), H(A[q * 3 + 1]), H(A[q * 3 + 2]), H(1)], q * 4); });
     { const t = this.gridTex = new THREE.DataTexture(g, nx * PER_CELL, nz, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; } this.ambTex = tex(amb, nx, nz, true);
-    this.ambient = uniform(.03);
+    this.ambient = uniform(.042);
     return this;
   }
   /** weights let shadow-casting spotlights take over the lamps nearest the rider without double lighting */
@@ -75,7 +75,7 @@ export class CityLights {
       const am = texture(this.ambTex, P.xz.sub(vec2(x0, z0)).div(vec2(nx * CELL, nz * CELL))).rgb;
       const hf = exp(P.y.max(0).mul(-.1)).mul(N.y.mul(-.22).add(.78));
       sum.addAssign(am.mul(alb).mul(hf).mul(this.ambient));
-      sum.addAssign(alb.mul(vec3(.0075, .0105, .019)).mul(N.y.mul(.4).add(.6)));      // overcast night sky
+      sum.addAssign(alb.mul(vec3(.0105, .014, .0235)).mul(N.y.mul(.4).add(.6)));      // overcast night sky
       return sum.mul(ao);
     })();
   }

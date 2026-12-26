@@ -8,7 +8,23 @@ One shift is ten real minutes, 01:00 to 05:00 on the clock. Take an order, colle
 - **Food:** crashes, kerbs, slides, hard turns and hard braking spoil it. Its condition sets the tip.
 - **Door codes:** customers often text the wrong one, then an excuse with the right one.
 - **Near miss:** passing a moving car with less than about a metre to spare pays a bonus that grows with a streak.
-- **Fines:** hitting cars, falling, riding on the pavement, cancelled orders.
+- **Police:** running a red light, passing a speed camera or patrol car above 58 km/h (the limit is 50), and riding on pavements all cost money. Cameras are marked on the minimap.
+- **Other fines:** hitting cars or people, falling, cancelled orders.
+
+The city runs on its own: 24 cars, taxis and patrol cars, three buses that serve the stops, 56 pedestrians who wait for green, and signals in the Israeli order (blinking green, yellow, red, red with yellow).
+
+## Film mode
+
+Press **V**, or the button on the start screen, for a vertical 9:16 camera with nothing drawn over the picture. Add `?film` to the address to open straight into it.
+
+| Key | Action |
+| --- | --- |
+| B / N | Next shot / lock the current one |
+| G | Autopilot, or ride it yourself |
+| K | Start and stop recording, 1080 x 1920 with sound |
+| V | Leave |
+
+The recorder saves MP4 where the browser can encode it, otherwise WebM.
 
 ## Run
 
@@ -35,9 +51,9 @@ There is gamepad support (triggers, stick, A to accept or enter the code), not y
 
 ## What is real and what is invented
 
-- **Real (OpenStreetMap, through Overture Maps):** street centrelines and names, building footprints, the park, paths and pond of the Eco Park (the blocks around Snir, Gamla, HaYarden, Mishmar HaGvul and Tzipori streets).
-- **Assumed:** OSM lists a floor count for only 12 of the 193 buildings. The rest get 5 to 8 floors (small lots 2, public buildings 3), seeded by building id.
-- **Invented:** house numbers, customers, traffic, façades, balconies, shops, signs, the delivery brand, parked cars, lamp and tree positions, kerb lines and road widths. Nothing was traced from Street View or Google imagery.
+- **Real (OpenStreetMap, through Overture Maps):** street centrelines and names, one-way directions, bus stops, two signal sites, building footprints, the park, paths and pond, for about 1.2 x 1 km from Hativat Golani to Mishmar HaGvul.
+- **Assumed:** OSM lists a floor count for only 22 of the 776 buildings. The rest get 5 to 8 floors (small lots 2, public buildings 3), seeded by building id.
+- **Invented:** seven more signalled crossings, speed cameras, bus routes, house numbers, customers, traffic, façades, balconies, shops, signs, the delivery brand, parked cars, lamp and tree positions, kerb lines and road widths. Nothing was traced from Street View or Google imagery.
 
 ## Credits
 
@@ -53,6 +69,9 @@ There is gamepad support (triggers, stick, A to accept or enter the code), not y
 - `src/render/post.js`: closed-form light haze, fog, bloom, AgX grade.
 - `src/world`: façades from footprints, kerbs, extruded and tube-bent Hebrew signs.
 - `src/game/ride.js`: scooter dynamics (lean with inertia, tyre slip, kerbs, falls). `traffic.js`: cars on the street graph and near misses. `shift.js`: orders and money. `texts.js`: everything people text you. `sound.js`: all audio, synthesised.
+- `src/world/blocks.js`, `bldgen.js`, `bldworker.js`: every building in a light version, full detail built per block in a worker and streamed around the rider.
+- `src/render/uber.js`: one material for all hard surfaces, so a car is one draw call. `people.js`: pedestrians with baked vertex animation.
+- `src/game/signals.js`, `peds.js`, `police.js`, `autopilot.js`, `director.js`, `film.js`: city systems and cameras.
 - `src/world/roads.js`: street graph with one-way streets, routing.
 - `tools/map`, `tools/textures`, `tools/models`: the asset pipeline.
 
@@ -67,4 +86,5 @@ Plays a full delivery in Chromium with real key presses, reading the code off th
 - `soak.mjs`: whole shifts at simulation speed. `live.mjs`: the normal real-time loop.
 - `moments.mjs`: slide, near miss, late payout, fall, audio levels, camera at every stop.
 - `ride.mjs`: controls and collisions. `shots.mjs`: fixed views.
-- `feel.mjs`, `traffic.mjs`: physics and traffic measured in plain Node.
+- `feel.mjs`, `traffic.mjs`, `city.mjs`, `law.mjs`: physics, traffic, city life and every police rule in plain Node.
+- `smooth.mjs`, `heavy.mjs`, `cost.mjs`: frame-time spikes and geometry budgets. `cine.mjs`, `record.mjs`: film mode and the recorded file. `ui.mjs`: window sizes. `life.mjs`, `tour.mjs`: photographs.
