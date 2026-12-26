@@ -55,7 +55,7 @@ def tree(idx, seed, H, spread):
             a = 2 * math.pi * (k + random.random() * .6) / 3; o = d2.orthogonal().normalized(); o = Matrix.Rotation(a, 3, d2) @ o; nd = (d2 * 1. + o * random.uniform(.6, 1.0) + V((0, 0, .12))).normalized(); grow(q2, nd, r * .62, L * random.uniform(.66, .82), depth + 1)
     for k in range(nst):
         a = 2 * math.pi * k / nst + random.random() * .7; grow(trunk[-1] - V((0, 0, .08)), V((math.cos(a) * .62, math.sin(a) * .62, 1)).normalized(), .115, (H - fork) * .36, 0)
-    for k in range(5): a = random.random() * 6.28; r = .17; rough_tube([V((r * math.cos(a), r * math.sin(a), fork * .95)), V((r * 1.15 * math.cos(a + .3), r * 1.15 * math.sin(a + .3), .6)), V((r * 1.9 * math.cos(a + .4), r * 1.9 * math.sin(a + .4), -.05))], [.018, .022, .035], 7)
+    for k in range(5): a = random.random() * 6.28; r = .17; rough_tube([V((r * .6 * math.cos(a), r * .6 * math.sin(a), fork * 1.04)), V((r * .98 * math.cos(a + .1), r * .98 * math.sin(a + .1), fork * .8)), V((r * 1.15 * math.cos(a + .3), r * 1.15 * math.sin(a + .3), .6)), V((r * 1.9 * math.cos(a + .4), r * 1.9 * math.sin(a + .4), -.05))], [.012, .018, .022, .035], 7)
     wood = join(f'ficus{idx}_wood', W, root); weld(wood); mod(wood, 'DECIMATE', ratio=.42); apply(wood)
     wl = wood.copy(); wl.data = wood.data.copy(); wl.name = f'ficus{idx}_wood_lo'; bpy.context.scene.collection.objects.link(wl); wl.parent = root; mod(wl, 'DECIMATE', ratio=.12); apply(wl); wl.hide_render = True
     uv = wood.data.uv_layers.new(name='UVMap')

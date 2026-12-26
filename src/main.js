@@ -136,7 +136,7 @@ async function boot() {
   const world = { cars: traffic.cars, shops: places.shops.filter((_, i) => i % 2 === 0), pond: map.water[0] && { x: map.water[0].o.reduce((s, v, i) => i % 2 ? s : s + v, 0) / (map.water[0].o.length / 2), z: map.water[0].o.reduce((s, v, i) => i % 2 ? s + v : s, 0) / (map.water[0].o.length / 2) } };
   traffic.update(1e-3, ride); cam.snap(); dress(0); lampPass(); beam(); cull(true); progress(.9, 'מהדר שיידרים, זה לוקח רגע…'); await tick();
   let adapt = 0, slow = 0; const clock = new THREE.Timer();
-  window.__game = { THREE, scene, camera, renderer, ride, cam, post, lights, insts, map, M, rig, start, pause, respawn, hud, mask, frame, prep, cull, sim, shift, traffic, places, roads, fx, blocks, F, signals, peds, police, life, people, cams, pilot, director, film, tier, filmStart, filmEnd, sound, G2, inp, newShift, set bot(f) { bot = f; }, stats: () => renderer.info, isGPU, P };
+  window.__game = { THREE, scene, camera, renderer, ride, cam, post, lights, insts, map, M, rig, start, pause, respawn, hud, mask, frame, prep, cull, sim, shift, traffic, places, roads, col, fx, blocks, F, signals, peds, police, life, people, cams, pilot, director, film, tier, filmStart, filmEnd, sound, G2, inp, newShift, set bot(f) { bot = f; }, stats: () => renderer.info, isGPU, P };
   frame(1 / 60); await renderer.backend.device?.queue.onSubmittedWorkDone?.();
   progress(1, isGPU ? 'הרחוב מוכן.' : 'הרחוב מוכן. הדפדפן מריץ WebGL 2.'); $('go').disabled = $('filmGo').disabled = false; titleOn(); document.documentElement.dataset.ready = '1';
   if (Q.has('film')) filmStart();
