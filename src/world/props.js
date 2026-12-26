@@ -19,8 +19,8 @@ export class Inst {          // instanced prop with near/far meshes; the visible
       return { ms, im, ib };
     });
   }
-  update(p, dir) {
-    const n = [0, 0], F = this.far, S = this.sets, put = it => {
+  update(p, dir, k = 1) {
+    const n = [0, 0], F = this.far * k, S = this.sets, put = it => {
       const dx = it.x - p.x, dz = it.z - p.z, d = Math.sqrt(dx * dx + dz * dz); if (d > F) return; if (d > 18 && dx * dir.x + dz * dir.z < d * .38) return; const k = d < this.near || !S[1] ? 0 : 1, s = S[k]; if (!s || n[k] >= this.cap) return; const i = n[k]++; s.im.array.set(it.m, i * 16); const a = s.ib.array, o = i * 8, c = it.c; if (c) { a[o] = c[0]; a[o + 1] = c[1]; a[o + 2] = c[2]; } a[o + 3] = it.s; a[o + 4] = it.roll || 0; a[o + 5] = it.brake || 0; a[o + 6] = it.state || 0; a[o + 7] = it.x4 || 0; };
     if (this.live) for (const it of this.items) { if (it.m) put(it); } else for (const c of this.cl) { const dx = c.x - p.x, dz = c.z - p.z, d = Math.sqrt(dx * dx + dz * dz); if (d - c.r > F || d - c.r > 18 && dx * dir.x + dz * dir.z < -c.r) continue; for (const it of c.L) put(it); }
     S.forEach((s, k) => { if (!s) return; if (n[k]) { s.im.clearUpdateRanges(); s.im.addUpdateRange(0, n[k] * 16); s.im.needsUpdate = true; s.ib.clearUpdateRanges(); s.ib.addUpdateRange(0, n[k] * 8); s.ib.needsUpdate = true; } for (const m of s.ms) { m.count = n[k]; m.visible = n[k] > 0; } });
