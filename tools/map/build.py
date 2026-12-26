@@ -28,13 +28,16 @@ def pj(g, tol=.03, amin=.5):
 
 # ---------------------------------------------------------------- streets
 HALF = dict(secondary=3.9, tertiary=3.8, residential=5.3, living_street=3.4, unclassified=3.6, service=2.7)
-roads, foot = [], []
+roads, foot, OW = [], [], {}
+def oneway(r):          # 1 = only along the geometry, -1 = only against it, 0 = both ways
+    h = [(x.get('when') or {}).get('heading') for x in (r['access_restrictions'] or []) if x['access_type'] == 'denied' and not (x.get('when') or {}).get('mode')]
+    return 1 if 'backward' in h else -1 if 'forward' in h else 0
 for r in rows('segment'):
     if not osm(r) or r['subtype'] != 'road': continue
     g = loc(r['geometry'])
     if not g.intersects(WORLD): continue
     c = r['class']
-    if c in HALF: roads.append((g, c, nm(r), rid(r)))
+    if c in HALF: roads.append((g, c, nm(r), rid(r))); OW[g.wkb] = oneway(r)
     elif c in ('footway', 'cycleway', 'path', 'pedestrian'): foot.append((g, c, rid(r)))
 main = [x for x in roads if x[1] != 'service']
 asph_main = unary_union([g.buffer(HALF[c], quad_segs=10) for g, c, *_ in main])
@@ -211,7 +214,7 @@ base = WORLD.difference(unary_union([asph.buffer(-.02), serv.buffer(-.6), walk.b
 J = dict(meta=dict(source='OpenStreetMap contributors (ODbL) via Overture Maps 2026-12-16.0', origin=[LON, LAT], play=PLAY.bounds, world=WORLD.bounds),
     asphalt=pj(asph), service=pj(servT), walk=pj(walk), islands=pj(unary_union(small)), medians=pj(unary_union(medians)),
     lots=pj(lots), base=pj(base), paths=pj(pathT), water=pj(water, .2), park=pj(eco, .2),
-    roads=[dict(p=R(g.simplify(.05).coords), c=c, n=n, id=i) for g, c, n, i in main],
+    roads=[dict(p=R(g.simplify(.05).coords), c=c, n=n, id=i, o=OW[g.wkb]) for g, c, n, i in main],
     buildings=JB, cross=cross, center=center, lamps=lamps, plamps=plamps, trees=trees, ptrees=ptrees, cars=cars, signs=signs, bars=bars)
 json.dump(J, open(out, 'w'), ensure_ascii=False, separators=(',', ':'))
 print({k: len(v) for k, v in J.items() if isinstance(v, list)}, 'bytes', len(json.dumps(J)))

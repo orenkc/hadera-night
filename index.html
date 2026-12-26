@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ינשוף: משמרת לילה בחדרה</title>
-<meta name="claude:search" content="A 3D browser game in Hebrew: ride a delivery scooter through a night-time neighbourhood in Hadera, Israel, just after rain. Realistic third-person open world with wet reflective asphalt, neon Hebrew signs, street lamps and haze, on a real street map. Keyboard, mouse or gamepad. Early stage: free riding only, no missions yet.">
+<meta name="claude:search" content="A 3D browser game in Hebrew: ride a delivery scooter through a night-time neighbourhood in Hadera, Israel, just after rain. Realistic third-person open world with wet reflective asphalt, neon Hebrew signs, street lamps and haze, on a real street map. Accept orders, pick up food, keep it intact, survive wrong door codes and end the shift with a payslip. Keyboard, mouse or gamepad.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2310163f'/><circle cx='11' cy='15' r='5' fill='%23c9f227'/><circle cx='21' cy='15' r='5' fill='%23c9f227'/></svg>">
 <script type="module" src="/src/main.js"></script>
 </head>
@@ -11,21 +11,35 @@
 <canvas id="view" tabindex="0" aria-label="תצוגת המשחק"></canvas>
 <div id="hud" hidden>
   <div id="street"><span id="streetName"></span><small id="hood">שכונת הפארק, חדרה</small></div>
-  <div id="clock"><b id="time" dir="ltr">01:12</b><small>משמרת לילה</small></div>
-  <canvas id="map" width="440" height="440" aria-label="מפה"></canvas>
+  <div id="clock"><b id="money" dir="ltr">₪0</b><small><span id="time" dir="ltr">01:00</span> · נגמר ב־<span dir="ltr">05:00</span></small><div id="delta" dir="ltr"></div></div>
+  <div id="chat" aria-live="polite"></div>
+  <div id="side">
+    <div id="order" hidden>
+      <div class="top"><span id="oVerb"></span><b id="oLeft" dir="ltr"></b></div>
+      <strong id="oWhere"></strong><p id="oItem"></p>
+      <div class="row"><b id="oPay" dir="ltr"></b><small id="oPayNote"></small></div>
+      <div id="food"><span>האוכל</span><i><em id="foodBar"></em></i><b id="foodPct" dir="ltr"></b></div>
+      <div id="offerKeys"><button id="yes"><kbd>E</kbd> לוקחים</button><button id="no"><kbd>X</kbd> לא הפעם</button><i id="offerBar"></i></div>
+    </div>
+    <div id="mapbox"><canvas id="map" width="440" height="440" aria-label="מפה"></canvas><div id="nav" hidden><svg viewBox="-12 -12 24 24" aria-hidden="true"><path id="navA" d="M0 9V-7M-6-1L0-8L6-1"/></svg><b id="navD"></b></div></div>
+  </div>
+  <div id="pops" aria-hidden="true"></div>
+  <div id="pad" hidden><p>קוד לדלת</p><div id="digits" dir="ltr"><b></b><b></b><b></b><b></b></div><div id="padkeys" dir="ltr"></div><small id="padNote">מקלידים את הקוד שהלקוח שלח</small></div>
+  <div id="flash"></div>
   <div id="speed"><svg viewBox="0 0 200 120" aria-hidden="true"><path id="arcBg" d="M16 108A86 86 0 0 1 184 108"/><path id="arc" d="M16 108A86 86 0 0 1 184 108" pathLength="100"/></svg><b id="kmh" dir="ltr">0</b><small>קמ״ש</small></div>
   <div id="toast" role="status"></div>
 </div>
 <section id="menu">
   <div class="card">
     <svg class="mark" viewBox="-60 -60 120 130" aria-hidden="true"><path d="M-50-48Q0-18 50-48Q62 25 0 58Q-62 25-50-48Z"/><g class="eye"><circle cx="-22" cy="-3" r="18.500"/><circle cx="22" cy="-3" r="18.500"/><path d="M-6 13H6L0 28Z"/></g><g class="pupil"><circle cx="-27" cy="-6" r="13.500"/><circle cx="27" cy="-6" r="13.500"/></g></svg>
-    <h1>ינשוף</h1><p class="sub">משמרת לילה באקו פארק, חדרה. הגשם נגמר לפני עשר דקות.</p>
+    <h1>ינשוף</h1><p class="sub">משמרת לילה באקו פארק, חדרה. אוספים, מוסרים, ומקווים שהפעם הקוד לדלת נכון.</p>
     <div id="load"><i id="bar"></i></div><p id="loadMsg">טוען את הרחוב…</p>
-    <button id="go" disabled>יוצאים לרכיבה</button>
-    <dl id="keys"><div><dt><kbd>W</kbd><kbd>↑</kbd></dt><dd>גז</dd></div><div><dt><kbd>S</kbd><kbd>↓</kbd></dt><dd>בלם ורוורס</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>היגוי</dd></div><div><dt><kbd>עכבר</kbd></dt><dd>גררו כדי להסתכל</dd></div><div><dt><kbd>C</kbd></dt><dd>מצלמה</dd></div><div><dt><kbd>R</kbd></dt><dd>חזרה לכביש</dd></div><div><dt><kbd>H</kbd></dt><dd>הסתרת תצוגה</dd></div><div><dt><kbd>Esc</kbd></dt><dd>הפסקה</dd></div></dl>
+    <div id="acts"><button id="go" disabled>מתחילים משמרת</button><button id="quit" hidden>מסיימים משמרת</button></div>
+    <dl id="keys"><div><dt><kbd>W</kbd><kbd>↑</kbd></dt><dd>גז</dd></div><div><dt><kbd>S</kbd><kbd>↓</kbd></dt><dd>בלם ורוורס</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>היגוי</dd></div><div><dt><kbd>רווח</kbd></dt><dd>בלם אחורי, להחלקה</dd></div><div><dt><kbd>E</kbd><kbd>X</kbd></dt><dd>לקחת או לוותר</dd></div><div><dt><kbd>0–9</kbd></dt><dd>קוד לדלת</dd></div><div><dt><kbd>עכבר</kbd></dt><dd>גררו כדי להסתכל</dd></div><div><dt><kbd>C</kbd></dt><dd>מצלמה</dd></div><div><dt><kbd>R</kbd></dt><dd>חזרה לכביש</dd></div><div><dt><kbd>M</kbd></dt><dd>השתקה</dd></div><div><dt><kbd>H</kbd></dt><dd>הסתרת תצוגה</dd></div><div><dt><kbd>Esc</kbd></dt><dd>הפסקה</dd></div></dl>
     <fieldset id="q"><legend>איכות תמונה</legend><label><input type="radio" name="q" value="low">חסכונית</label><label><input type="radio" name="q" value="mid">מאוזנת</label><label><input type="radio" name="q" value="high">גבוהה</label></fieldset>
     <p id="credit">מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© תורמי OpenStreetMap</a>, דרך Overture Maps <span id="backend"></span></p>
   </div>
 </section>
+<section id="slip" hidden><div id="paper"></div></section>
 </body>
 </html>

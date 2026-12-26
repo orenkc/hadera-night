@@ -36,44 +36,5 @@ export async function makeRig(M) {
   const AX = new THREE.Vector3(0, .91, .42).normalize(), piv = new THREE.Vector3(0, .278, -.664), sg = new THREE.Group(), inner = new THREE.Group(); sg.position.copy(piv); inner.position.copy(piv).negate(); sg.add(inner); sc.updateMatrixWorld(true); const par = steer.parent; par.add(sg); inner.add(steer, wf);
   const spot = new THREE.SpotLight(0xfff3e0, 0, 60, .46, .8, 1.7); spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.camera.near = .6; spot.shadow.camera.far = 40; spot.shadow.bias = -.0012; spot.shadow.normalBias = .02; spot.position.set(0, .74, -.72); spot.target.position.set(0, .05, -11); root.add(spot, spot.target);
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(.95, 2.3).rotateX(-Math.PI / 2), M.blob); blob.position.y = .012; blob.layers.set(LAYER_NOREFLECT); blob.renderOrder = 2; root.add(blob);
-  return { root, lean, pitch, steerGroup: sg, AX, wf, wr, head, legA, legB, brake, beam, steerU, spot, mats, blob };
-}
-/** single-track model: speed + lean-limited yaw, kerbs, circle/segment collisions */
-export class Ride {
-  constructor(rig, mask, col) { Object.assign(this, { rig, mask, col }); this.x = 0; this.z = 0; this.h = 0; this.v = 0; this.st = 0; this.lean = 0; this.pit = 0; this.pv = 0; this.y = 0; this.yf = 0; this.yr = 0; this.roll = 0; this.hit = 0; this.odo = 0; this.thr = 0; }
-  place(x, z, h) { this.x = x; this.z = z; this.h = h; this.v = 0; this.st = 0; this.lean = 0; this.yf = this.yr = this.mask.height(x, z); this.apply(0); }
-  get fx() { return -Math.sin(this.h); } get fz() { return -Math.cos(this.h); }
-  step(dt, inp) {
-    if (!(dt > 0)) { this.apply(0); return; }
-    const n = Math.max(1, Math.ceil(dt / (1 / 120))); for (let i = 0; i < n; i++) this._step(dt / n, inp); this.apply(dt);
-  }
-  _step(dt, { gas, brake, steer, hold }) {
-    const v0 = this.v, VM = 16.7; this.thr += (gas - this.thr) * Math.min(1, dt * 6); let a = 0;
-    if (this.v > -.05) { a += this.thr * 4.6 * Math.max(0, 1 - (this.v / VM) ** 2) - (this.v > .05 ? .35 + this.v * this.v * .0035 + (gas ? 0 : .7) : 0); if (brake) a -= this.v > .15 ? 7.2 * brake : 1.4 * brake; } else { a += gas * 5 + 1.0 - (brake ? 2.3 * brake * Math.max(0, 1 + this.v / 1.6) : 0); }
-    this.v += a * dt; if (!gas && !brake && Math.abs(this.v) < .12) this.v = 0; if (v0 < 0 && this.v > 0 && !gas) this.v = 0; if (hold && v0 >= 0 && this.v < 0) this.v = 0;   // Space is only a brake, S also reverses
-    const av = Math.abs(this.v), G = 9.81, ayMax = 5.6, lim = Math.min(.62, Math.atan(ayMax * 1.33 / Math.max(.6, av * av))); const tgt = steer * lim, rate = 3.2 + 4 / (1 + av * .35);
-    this.st += (tgt - this.st) * Math.min(1, dt * rate); const yaw = this.v / 1.33 * Math.tan(this.st); this.h += yaw * dt; const L = Math.max(-.62, Math.min(.62, Math.atan(this.v * yaw / G))); this.lean += (L - this.lean) * Math.min(1, dt * 7);
-    this.x += this.fx * this.v * dt; this.z += this.fz * this.v * dt; this.odo += Math.abs(this.v) * dt; this.roll += this.v * dt / .278;
-    this.collide(); const yf = this.mask.height(this.x + this.fx * .66, this.z + this.fz * .66), yr = this.mask.height(this.x - this.fx * .66, this.z - this.fz * .66), r = 1 - Math.exp(-dt * 22), k = r * Math.min(1, .25 + av * .3); const dy = Math.abs(yf - this.yf); if (dy > .04 && av > 2) this.pv += (yf > this.yf ? 1 : -1) * dy * dt * 60; this.yf += (yf - this.yf) * k; this.yr += (yr - this.yr) * k;
-    const acc = (this.v - v0) / dt; this.pv += (-this.pit * 190 - this.pv * 17 + acc * .9) * dt; this.pit += this.pv * dt; this.hit = Math.max(0, this.hit - dt * 2);
-  }
-  collide() {
-    for (const o of [.62, -.5]) { const px = this.x + this.fx * o, pz = this.z + this.fz * o, c = this.col.push(px, pz, .3); if (c) { this.x += c.x; this.z += c.z; const l = Math.hypot(c.x, c.z) || 1, nx = c.x / l, nz = c.z / l, dir = Math.sign(this.v) || 1, into = -(this.fx * nx + this.fz * nz) * dir; if (into > 0) { const imp = into * Math.abs(this.v); if (imp > 1.5) this.hit = Math.min(1, imp / 9); const side = Math.sign(this.fx * nz - this.fz * nx) || 1; if (into < .85) this.h += side * dir * (1 - into) * .02 * Math.min(4, Math.abs(this.v)) * -1; this.v *= into > .6 ? -.12 : 1 - into * .12; } } }
-  }
-  apply(dt) {
-    const r = this.rig, y = (this.yf + this.yr) / 2; this.y = y; r.root.position.set(this.x, y, this.z); r.root.rotation.set(0, this.h, 0); r.lean.rotation.z = this.lean + (Math.abs(this.v) < .4 ? .045 * (1 - Math.abs(this.v) / .4) : 0); r.pitch.rotation.x = this.pit * .16 + Math.atan2(this.yf - this.yr, 1.33); r.pitch.position.y = -Math.abs(this.pit) * .02;
-    const vis = this.st * (Math.abs(this.v) < 5 ? 1 : .8); r.steerGroup.setRotationFromAxisAngle(r.AX, vis); r.steerU.value = vis; r.wf.rotation.x = -this.roll; r.wr.rotation.x = -this.roll; r.head.rotation.set(this.pit * -.08, this.st * .55 + this.lean * .25, -this.lean * .55); const stop = Math.abs(this.v) < .6; r.legA.visible = !stop; r.legB.visible = stop;
-  }
-}
-export class Collider {        // spatial hash of wall segments and round obstacles
-  constructor(cell = 8) { this.c = cell; this.g = new Map(); }
-  _ins(o, x0, z0, x1, z1) { for (let i = Math.floor(x0 / this.c); i <= Math.floor(x1 / this.c); i++) for (let j = Math.floor(z0 / this.c); j <= Math.floor(z1 / this.c); j++) { const k = i * 4096 + j; (this.g.get(k) || this.g.set(k, []).get(k)).push(o); } }
-  seg(ax, az, bx, bz) { this._ins({ ax, az, bx, bz }, Math.min(ax, bx) - 1, Math.min(az, bz) - 1, Math.max(ax, bx) + 1, Math.max(az, bz) + 1); }
-  poly(P) { P.forEach((p, i) => { const q = P[(i + 1) % P.length]; this.seg(p[0], p[1], q[0], q[1]); }); }
-  circle(x, z, r) { this._ins({ x, z, r }, x - r - 1, z - r - 1, x + r + 1, z + r + 1); }
-  obb(x, z, a, hl, hw) { const c = Math.cos(a), s = Math.sin(a); this.poly([[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [x + c * u - s * v, z + s * u + c * v])); }
-  near(x, z) { return this.g.get(Math.floor(x / this.c) * 4096 + Math.floor(z / this.c)) || []; }
-  push(x, z, r) { let X = 0, Z = 0, any = false; for (const o of this.near(x, z)) { let cx, cz, R = r; if (o.r !== undefined) { cx = o.x; cz = o.z; R += o.r; } else { const dx = o.bx - o.ax, dz = o.bz - o.az, t = Math.max(0, Math.min(1, ((x - o.ax) * dx + (z - o.az) * dz) / (dx * dx + dz * dz || 1))); cx = o.ax + dx * t; cz = o.az + dz * t; } const dx = x + X - cx, dz = z + Z - cz, d = Math.hypot(dx, dz); if (d < R) { any = true; const k = (R - d) / (d || 1e-3); X += dx * k; Z += dz * k; } } return any ? { x: X, z: Z } : null; }
-  /** first wall hit along a segment, 0..1 */
-  cast(x0, z0, x1, z1) { let best = 1; const seen = new Set(), n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2) + 1; for (let i = 0; i <= n; i++) for (const o of this.near(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)) { if (o.r !== undefined || o.low || seen.has(o)) continue; seen.add(o); const rx = x1 - x0, rz = z1 - z0, sx = o.bx - o.ax, sz = o.bz - o.az, D = rx * sz - rz * sx; if (Math.abs(D) < 1e-9) continue; const t = ((o.ax - x0) * sz - (o.az - z0) * sx) / D, u = ((o.ax - x0) * rz - (o.az - z0) * rx) / D; if (t > 0 && t < best && u >= 0 && u <= 1) best = t; } return best; }
+  return { root, lean, pitch, steerGroup: sg, AX, wf, wr, head, legA, legB, brake, beam, steerU, spot, mats, blob, rider: rd };
 }

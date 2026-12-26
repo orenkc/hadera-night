@@ -2,7 +2,13 @@
 
 A night-shift delivery rider on a scooter in Hadera, Israel. Three.js, WebGPU with an automatic WebGL 2 fallback, Hebrew RTL interface, desktop first.
 
-**This stage is the world and a basic rideable scooter only.** There are no orders, traffic, pedestrians or scoring yet.
+One shift is ten real minutes, 01:00 to 05:00 on the clock. Take an order, collect it, deliver it, type the door code, get paid. The shift ends with a payslip.
+
+- **Late:** the payout drains every second after the deadline, and after 75 seconds the customer cancels.
+- **Food:** crashes, kerbs, slides, hard turns and hard braking spoil it. Its condition sets the tip.
+- **Door codes:** customers often text the wrong one, then an excuse with the right one.
+- **Near miss:** passing a moving car with less than about a metre to spare pays a bonus that grows with a streak.
+- **Fines:** hitting cars, falling, riding on the pavement, cancelled orders.
 
 ## Run
 
@@ -17,18 +23,21 @@ npm run dev
 | --- | --- |
 | W / ↑ | Throttle |
 | S / ↓ | Brake, then reverse |
-| Space | Brake |
-| A D / ← → | Steer |
+| Space | Rear brake: with steering it slides the tail |
+| A D / ← → | Steer, or turn on the spot when stopped |
+| E / X | Take or skip an order |
+| 0-9 | Door code (or click the keypad) |
+| M | Mute |
 | Mouse drag | Look around |
 | C / R / H / Esc | Camera / back to road / hide HUD / pause |
 
-A gamepad also works. URL switches: `?webgl` forces WebGL 2, `?q=low|mid|high` sets quality, `?dpr=1` pins resolution.
+There is gamepad support (triggers, stick, A to accept or enter the code), not yet tested on real hardware. URL switches: `?webgl` forces WebGL 2, `?q=low|mid|high` sets quality, `?dpr=1` pins resolution.
 
 ## What is real and what is invented
 
 - **Real (OpenStreetMap, through Overture Maps):** street centrelines and names, building footprints, the park, paths and pond of the Eco Park (the blocks around Snir, Gamla, HaYarden, Mishmar HaGvul and Tzipori streets).
 - **Assumed:** OSM lists a floor count for only 12 of the 193 buildings. The rest get 5 to 8 floors (small lots 2, public buildings 3), seeded by building id.
-- **Invented:** façades, balconies, shops, signs, the delivery brand, parked cars, lamp and tree positions, kerb lines and road widths. Nothing was traced from Street View or Google imagery.
+- **Invented:** house numbers, customers, traffic, façades, balconies, shops, signs, the delivery brand, parked cars, lamp and tree positions, kerb lines and road widths. Nothing was traced from Street View or Google imagery.
 
 ## Credits
 
@@ -43,17 +52,19 @@ A gamepad also works. URL switches: `?webgl` forces WebGL 2, `?q=low|mid|high` s
 - `src/render/materials.js`: wet ground with puddles and roughness-stretched planar reflections, interior-mapped windows, rain beads.
 - `src/render/post.js`: closed-form light haze, fog, bloom, AgX grade.
 - `src/world`: façades from footprints, kerbs, extruded and tube-bent Hebrew signs.
-- `src/game`: scooter physics, chase camera, sound.
+- `src/game/ride.js`: scooter dynamics (lean with inertia, tyre slip, kerbs, falls). `traffic.js`: cars on the street graph and near misses. `shift.js`: orders and money. `texts.js`: everything people text you. `sound.js`: all audio, synthesised.
+- `src/world/roads.js`: street graph with one-way streets, routing.
 - `tools/map`, `tools/textures`, `tools/models`: the asset pipeline.
 
 ## Tests
 
 ```bash
-node tools/test/ride.mjs
+node tools/test/play.mjs shots/tmp
 ```
 
-```bash
-node tools/test/shots.mjs shots/tmp
-```
+Plays a full delivery in Chromium with real key presses, reading the code off the chat bubble, and saves screenshots. Add `--webgl` for the fallback, `--deliveries=3` for more.
 
-`ride.mjs` drives the game in Chromium with real key presses: throttle, steering, braking, pause, cameras, crashes into walls and cars, four minutes of random riding, and an autopilot lap of the block. `shots.mjs` captures fixed views. Add `--webgl` to either for the fallback.
+- `soak.mjs`: whole shifts at simulation speed. `live.mjs`: the normal real-time loop.
+- `moments.mjs`: slide, near miss, late payout, fall, audio levels, camera at every stop.
+- `ride.mjs`: controls and collisions. `shots.mjs`: fixed views.
+- `feel.mjs`, `traffic.mjs`: physics and traffic measured in plain Node.
