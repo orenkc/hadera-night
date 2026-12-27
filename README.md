@@ -8,6 +8,7 @@ The map covers Eco Park and all of Beit Eliezer: 3.8 square kilometres, 58 km of
 
 Take an order, collect it, deliver it, type the door code, get paid. There is no last shift: a day passes in ten real minutes, the next one follows, and the money is saved in the browser.
 
+- **Map:** the map button (or **N**, or a click on the minimap) opens the whole area. Pick a place from the list or touch any street, and the arrow takes you there.
 - **Garage (orange on the map):** softer suspension, cheaper damage, a road computer that warns of cameras and cuts fines, tyres, engine, heated box. Three levels each.
 - **Courier office (green):** hire up to eight couriers. They ride the real street graph from shop to door, you meet them on the road, and they bring in money, a little even while the game is closed. They can be trained and given faster scooters.
 
@@ -115,6 +116,7 @@ node tools/test/play.mjs shots/tmp
 
 Plays a full delivery in Chromium with real key presses, reading the code off the chat bubble, and saves screenshots. Add `--webgl` for the fallback, `--deliveries=3` for more.
 
+- `map.mjs`: the big map on a computer and on phones held both ways.
 - `business.mjs`, `career.mjs`: prices, couriers, days and saving, in numbers and in the page.
 - `soak.mjs`: ten-minute stretches at simulation speed. `live.mjs`: the normal real-time loop.
 - `moments.mjs`: slide, near miss, late payout, fall, audio levels, camera at every stop.
