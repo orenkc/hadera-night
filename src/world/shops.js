@@ -1,0 +1,23 @@
+// Original fictional businesses. k = interior tile (0 pizza, 1 sushi/fish, 2 bakery/café, 3 minimarket)
+export const SHOPS = [   // k = interior tile (0 pizza, 1 sushi/fish, 2 bakery/café, 3 minimarket)
+  { t: 'פיצה ירח מלא', c: '#ff5a2a', c2: '#ffd23a', bg: '#1c0f0b', f: 'secular-one', style: 'neon', k: 0, awn: '#8c1f14', blade: 'פיצה' },
+  { t: 'קפה ינשופים', c: '#ffc46b', bg: '#20150c', f: 'suez-one', style: 'letters', k: 2, cafe: 1, awn: '#1f4a3a', blade: 'קפה' },
+  { t: 'סושי אחרי חצות', c: '#ff3f78', c2: '#6fe7ff', bg: '#0d1218', f: 'karantina', style: 'neon', k: 1, blade: 'סושי' },
+  { t: 'מכולת הלילה', c: '#ffffff', bg: '#0f3f86', f: 'rubik', style: 'box', k: 3, blade: '24' },
+  { t: 'שווארמה עד הבוקר', c: '#ffb01f', bg: '#2a0d08', f: 'rubik', style: 'letters', k: 0, awn: '#a35c12' },
+  { t: 'המבורגר סיבוב שני', c: '#38ffa0', c2: '#ffe14a', bg: '#0c1512', f: 'secular-one', style: 'neon', k: 0, cafe: 1, blade: 'בורגר' },
+  { t: 'מאפיית שלוש ורבע', c: '#ffdf9e', bg: '#3a2413', f: 'suez-one', style: 'letters', k: 2, awn: '#b08a4a' },
+  { t: 'פלאפל סהר', c: '#8dff4a', c2: '#ffffff', bg: '#10180c', f: 'varela-round', style: 'neon', k: 0 },
+  { t: 'גלידה בגשם', c: '#7fd4ff', c2: '#ff7fd0', bg: '#101420', f: 'varela-round', style: 'neon', k: 2, cafe: 1, blade: 'גלידה' },
+  { t: 'מרקים של זהרה', c: '#ff9a4a', bg: '#241510', f: 'suez-one', style: 'letters', k: 2 },
+  { t: 'טוסט במגהץ', c: '#ff7a3a', c2: '#fff0c0', bg: '#1a100a', f: 'secular-one', style: 'neon', k: 2, cafe: 1, blade: 'טוסט' },
+  { t: 'חומוס השכנים', c: '#ffd98a', bg: '#1d3324', f: 'rubik', style: 'letters', k: 0, awn: '#2c5a3a', blade: 'חומוס' },
+  { t: 'סינית של שבת', c: '#ff3a30', c2: '#ffd24a', bg: '#190808', f: 'karantina', style: 'neon', k: 1, blade: 'נודלס' },
+  { t: 'פיצוחי הלילה', c: '#ffffff', bg: '#7a1f3a', f: 'rubik', style: 'box', k: 3, blade: '24' },
+  { t: 'סביח בסוף העולם', c: '#c08aff', c2: '#8dffcf', bg: '#120c1c', f: 'varela-round', style: 'neon', k: 0, cafe: 1, blade: 'סביח' },
+  { t: 'קצפת וחברים', c: '#ffb0d8', bg: '#2a1420', f: 'suez-one', style: 'letters', k: 2, awn: '#a34a78' },
+  { t: 'מוקפץ ושקט', c: '#58ffd0', c2: '#ff6a9a', bg: '#08161a', f: 'secular-one', style: 'neon', k: 1 },
+  { t: 'שניצל בחלה', c: '#ffc04a', bg: '#26140a', f: 'suez-one', style: 'letters', k: 0, awn: '#8a5a1f', blade: 'שניצל' },
+  { t: 'מיץ של אתמול', c: '#a4ff3a', c2: '#ff9a3a', bg: '#0e1808', f: 'varela-round', style: 'neon', k: 3, blade: 'מיץ' },
+  { t: 'לחם ומשהו', c: '#ffe6b8', bg: '#33241a', f: 'suez-one', style: 'letters', k: 2, awn: '#6a4a2a' },
+];

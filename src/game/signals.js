@@ -5,7 +5,7 @@ export class Signals {
     this.t = 0; this.sites = []; const S = (map.signals || []).map(([x, z, n, real]) => ({ x, z, R: n > 2 ? 14 : 5, ped: n <= 2, real }));
     // OSM knows only a few signals here, so a handful of busy zebra crossings get one too
     const busy = map.cross.map(c => ({ c, p: roads.project(c[0], c[1]) })).filter(q => q.p.d < 3 && /tertiary|secondary/.test(q.p.s.c)), hero = map.cross.map(c => ({ c, p: roads.project(c[0], c[1]) })).filter(q => q.p.d < 3 && q.p.s.n === 'שניר' && Math.hypot(q.c[0] + 206, q.c[1] - 52) > 45);
-    for (const q of [...hero.slice(0, 1), ...busy]) { if (S.length > 9) break; if (S.every(s => Math.hypot(s.x - q.c[0], s.z - q.c[1]) > 150)) S.push({ x: q.c[0], z: q.c[1], R: 5, ped: true, real: 0 }); }
+    for (const q of [...hero.slice(0, 1), ...busy]) { if (S.length > 21) break; if (S.every(s => Math.hypot(s.x - q.c[0], s.z - q.c[1]) > 150)) S.push({ x: q.c[0], z: q.c[1], R: 5, ped: true, real: 0 }); }
     for (const s of S) { s.i = this.sites.length; s.off = (s.i * 7.3) % 20; s.at = [[s.x, s.z], ...(s.ped ? map.cross.filter(c => { const d = Math.hypot(c[0] - s.x, c[1] - s.z); return d > 1 && d < 19; }).map(c => [c[0], c[1]]) : [])]; s.in = []; for (const [x, z] of s.at) for (const a of this.approaches({ x, z, R: s.R }, roads)) if (!s.in.some(q => q.dx * a.dx + q.dz * a.dz > .7 && Math.hypot(q.x - a.x, q.z - a.z) < 9)) s.in.push(Object.assign(a, { s })); if (s.in.length) { const a0 = Math.atan2(s.in[0].dz, s.in[0].dx); for (const q of s.in) q.g = s.ped ? 0 : Math.abs(Math.sin(Math.atan2(q.dz, q.dx) - a0)) > .7 ? 1 : 0; } if (s.in.length && s.in.length < 5) this.sites.push(s); } this.all = this.sites.flatMap(s => s.in);
   }
   approaches(s, roads) {

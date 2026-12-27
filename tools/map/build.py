@@ -1,6 +1,6 @@
 """OSM extract -> public/data/ecopark.json.   usage: python build.py <parquet dir> <out.json>
 World axes: x = east, z = south (metres), origin = centroid of Eco Park (OSM way 663180385)."""
-import sys, math, json, random, collections
+import sys, os, math, json, random, collections
 import pyarrow.parquet as pq, shapely
 from shapely.affinity import affine_transform
 from shapely.geometry import Polygon, LineString, Point, box, MultiLineString
@@ -12,11 +12,13 @@ LON, LAT = 34.93478, 32.42917
 KX, KY = 111320 * math.cos(math.radians(LAT)), 110900
 def loc(w): return affine_transform(shapely.from_wkb(w), [KX, 0, 0, -KY, -LON * KX, LAT * KY])
 def rows(n): return pq.read_table(f'{src}/{n}.parquet').to_pylist()
-def nm(r): return (r['names'] or {}).get('primary')
+def nm(r): v = (r['names'] or {}).get('primary'); return v.replace('"', '״') if v else v
 def osm(r): return r['sources'][0]['dataset'] == 'OpenStreetMap'
 def rid(r): return (r['sources'][0].get('record_id') or '').split('@')[0]
-WORLD = box(-1080, -850, 530, 520)          # everything we draw
-PLAY = box(-880, -650, 330, 320)           # full street furniture + collision detail
+# full street furniture + collision detail: Eco Park and its surroundings, then Beit Eliezer out to its ring road
+PLAY = unary_union([box(-880, -650, 330, 320), Polygon([(329, -460), (1480, -400), (1760, -310), (2010, 30), (2060, 400), (2150, 620), (2310, 1130), (2160, 1520), (1800, 1660), (1560, 1620), (1320, 1400), (1050, 1020), (840, 700), (600, 300), (329, 320)])])
+WORLD = PLAY.buffer(210, join_style='mitre').simplify(5)          # everything we draw
+for _g in (PLAY, WORLD): shapely.prepare(_g)
 polys = lambda g: [] if g.is_empty else [g] if g.geom_type == 'Polygon' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'Polygon']
 lines = lambda g: [] if g.is_empty else [g] if g.geom_type == 'LineString' else [p for p in getattr(g, 'geoms', []) if p.geom_type == 'LineString']
 R = lambda c: [round(v, 2) for p in c for v in p[:2]]
@@ -35,7 +37,7 @@ def oneway(r):          # 1 = only along the geometry, -1 = only against it, 0 =
 for r in rows('segment'):
     if not osm(r) or r['subtype'] != 'road': continue
     g = loc(r['geometry'])
-    if not g.intersects(WORLD): continue
+    if not WORLD.intersects(g): continue
     c = r['class']
     if c in HALF: roads.append((g, c, nm(r), rid(r))); OW[g.wkb] = oneway(r)
     elif c in ('footway', 'cycleway', 'path', 'pedestrian'): foot.append((g, c, rid(r)))
@@ -135,10 +137,11 @@ for name in {n for _, c, n, _ in main if c == 'residential' and n}:
 # ---------------------------------------------------------------- things along kerbs
 lamps, trees, cars, bins, signs, hyd = [], [], [], [], [], []
 rnames = [(g, n, c) for g, c, n, _ in main]
-JP = [Point(j) for j in junc]; CP = [Point(c[0], c[1]) for c in cross]
+JP = STRtree([Point(j) for j in junc]); CP = STRtree([Point(c[0], c[1]) for c in cross]); RT = STRtree([g for g, *_ in rnames]); BT = STRtree([g for _, g in blds])
 SM = unary_union([i.buffer(9) for i in small]) if small else Polygon()
 servB = serv.buffer(1.5)
-def near(pt, L, d): return any(pt.distance(q) < d for q in L)
+for _g in (asph_main, walk, servB, SM): shapely.prepare(_g)
+def near(pt, T, d): return len(T.query(pt, predicate='dwithin', distance=d)) > 0 if isinstance(T, STRtree) else any(pt.distance(q) < d for q in T)
 def kerbs():
     for p in polys(asph):
         for ri, rg in enumerate([p.exterior] + list(p.interiors)):
@@ -155,7 +158,7 @@ for kl, _ in kerbs():
         nx, ny = -ty, tx
         if asph_main.contains(Point(q.x + nx * .6, q.y + ny * .6)): nx, ny = -nx, -ny
         lampc += 1; treec += 1; carc -= 1
-        gi = min(range(len(rnames)), key=lambda i: rnames[i][0].distance(q)); cls = rnames[gi][2]
+        gi = int(RT.nearest(q)); cls = rnames[gi][2]
         onmed = not walk.contains(Point(q.x + nx * 1.2, q.y + ny * 1.2))
         ang = math.atan2(ty, tx)
         if servB.contains(q) or SM.contains(q): continue
@@ -166,7 +169,7 @@ for kl, _ in kerbs():
             lamps.append([round(q.x + nx * .55, 2), round(q.y + ny * .55, 2), round(math.atan2(-ny, -nx), 3)]); lampc = 0; treec = min(treec, 3); continue
         if treec >= 8 and lampc > 3 and spacing - lampc > 2 and not C and not J:
             tp = Point(q.x + nx * 1.15, q.y + ny * 1.15)
-            if tp.distance(B) > 3.2: trees.append([round(tp.x, 2), round(tp.y, 2), round(random.uniform(.8, 1.15), 2), round(random.uniform(0, 6.28), 2), random.randrange(3)]); treec = 0
+            if not near(tp, BT, 3.2): trees.append([round(tp.x, 2), round(tp.y, 2), round(random.uniform(.8, 1.15), 2), round(random.uniform(0, 6.28), 2), random.randrange(3)]); treec = 0
             continue
         if cls == 'residential' and carc <= 0 and not near(q, JP, 15) and not near(q, CP, 9):
             if random.random() < (.72 if hero else .6):
@@ -181,7 +184,7 @@ for j in junc + [tuple(c[:2]) for c in cross]:
     q = edgeJ.interpolate(edgeJ.project(P_)); d = math.dist(j, (q.x, q.y))
     if d > 16 or d < .5: continue
     nx, ny = (q.x - j[0]) / d, (q.y - j[1]) / d; lx, ly = q.x + nx * .55, q.y + ny * .55
-    if servB.contains(Point(lx, ly)) or Point(lx, ly).distance(B) < .8 or asph_main.contains(Point(lx, ly)): continue
+    if servB.contains(Point(lx, ly)) or near(Point(lx, ly), BT, .8) or asph_main.contains(Point(lx, ly)): continue
     lamps.append([round(lx, 2), round(ly, 2), round(math.atan2(-ny, -nx), 3)]); trees = [t for t in trees if math.dist(t[:2], (lx, ly)) > 2]
 # street-name signs at junction corners
 for j in junc:
@@ -244,11 +247,31 @@ for q in sig:
         if math.dist((q.x, q.y), t[0]) < 22: t[1].append((q.x, q.y)); break
     else: sites.append([(q.x, q.y), [(q.x, q.y)]])
 signals = [[round(sum(p[0] for p in t[1]) / len(t[1]), 2), round(sum(p[1] for p in t[1]) / len(t[1]), 2), len(t[1]), 1] for t in sites]
-J = dict(meta=dict(source='OpenStreetMap contributors (ODbL) via Overture Maps 2026-12-16.0', origin=[LON, LAT], play=PLAY.bounds, world=WORLD.bounds),
-    asphalt=pj(asph), service=pj(servT), walk=pj(walk), islands=pj(unary_union(small)), medians=pj(unary_union(medians)),
-    lots=pj(lots), base=pj(base), paths=pj(pathT), water=pj(water, .2), park=pj(eco, .2),
+J = dict(meta=dict(source='OpenStreetMap contributors (ODbL) via Overture Maps 2026-12-16.0', origin=[LON, LAT], play=PLAY.bounds, world=WORLD.bounds, ring=R(PLAY.simplify(.5).exterior.coords), inner=R(PLAY.buffer(-12).simplify(.5).exterior.coords)),
+    asphalt=pj(asph, .05), service=pj(servT), walk=pj(walk, .08), islands=pj(unary_union(small)), medians=pj(unary_union(medians)),
+    lots=pj(lots, .12), base=pj(base, .15), paths=pj(pathT), water=pj(water, .2), park=pj(eco, .2),
     roads=[dict(p=R(g.simplify(.05).coords), c=c, n=n, id=i, o=OW[g.wkb]) for g, c, n, i in main],
     buildings=JB, cross=cross, center=center, lamps=lamps, plamps=plamps, trees=trees, ptrees=ptrees, cars=cars, signs=signs, bars=bars, walks=wlines, stops=stops, signals=signals)
+# ---------------------------------------------------------------- what is underfoot: 0 pavement or grass, 1 service lane, 2 road. Run-length rows, 2 cells a metre
+from PIL import Image, ImageDraw
+import numpy as np
+x0, y0, x1, y1 = WORLD.bounds; Q = 2; W_, H_ = math.ceil((x1 - x0) * Q), math.ceil((y1 - y0) * Q); im = Image.new('L', (W_, H_)); dr = ImageDraw.Draw(im); px = lambda c: [((x - x0) * Q - .5, (y - y0) * Q - .5) for x, y, *_ in c]
+for g, v in ((servT, 1), (asph, 2)):
+    m = Image.new('1', (W_, H_)); d_ = ImageDraw.Draw(m)
+    for p in polys(g):
+        d_.polygon(px(p.exterior.coords), fill=1)
+        for i in p.interiors: d_.polygon(px(i.coords), fill=0)
+    # islands may hold more road (a ring inside a ring): paint those polygons again
+    for p in sorted(polys(g), key=lambda q: -q.area):
+        if any(Polygon(o.exterior).contains(p) for o in polys(g) if o is not p):
+            d_.polygon(px(p.exterior.coords), fill=1); [d_.polygon(px(i.coords), fill=0) for i in p.interiors]
+    im.paste(v, mask=m)
+A = np.asarray(im); off_, xs, vs_ = [0], [], []
+for row in A:
+    c = np.flatnonzero(np.diff(row)) + 1; c = np.concatenate([[0], c]); xs.append(c.astype('<u2')); vs_.append(row[c]); off_.append(off_[-1] + len(c))
+import struct
+with open(os.path.join(os.path.dirname(out), 'ground.bin'), 'wb') as f: f.write(struct.pack('<4f4I', x0, y0, Q, 0, W_, H_, off_[-1], 0)); f.write(np.array(off_, '<u4').tobytes()); f.write(np.concatenate(xs).tobytes()); f.write(b'\0' * (-2 * off_[-1] % 4)); f.write(np.concatenate(vs_).tobytes())
+print('ground', W_, H_, 'runs', off_[-1])
 json.dump(J, open(out, 'w'), ensure_ascii=False, separators=(',', ':'))
 print({k: len(v) for k, v in J.items() if isinstance(v, list)}, 'bytes', len(json.dumps(J)))
 print('hero buildings', sum(b['l'] == 0 for b in JB), 'floors known', sum(1 - b['a'] for b in JB), 'of', len(JB))

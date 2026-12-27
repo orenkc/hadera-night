@@ -10,8 +10,8 @@ export function parts(scene, name) { const n = scene.getObjectByName(name); if (
 export function fuse(ps, def, special, mat) { const u = ps.filter(p => def[p.name]), o = ps.filter(p => !def[p.name]).map(p => ({ geo: p.geo, mat: special(p.name) })); if (u.length) o.unshift({ geo: uberGeometry(u.map(p => ({ geo: p.geo, d: def[p.name] }))), mat }); return o; }
 const CELL = 48;
 export class Inst {          // instanced prop with near/far meshes; the visible subset is repacked as the rider moves
-  constructor(root, items, hi, lo, { near = 30, far = 220, shadow = true, layer = 0, proxy = false, cap = 900, live = false } = {}) {
-    Object.assign(this, { items, near, far, live }); const n = this.cap = Math.max(1, Math.min(cap, items.length)); if (!live) { this.cells = new Map(); for (const it of items) { const k = Math.floor(it.x / CELL) * 4096 + Math.floor(it.z / CELL); (this.cells.get(k) || this.cells.set(k, []).get(k)).push(it); } this.cl = [...this.cells].map(([k, L]) => ({ L, x: (Math.floor(k / 4096 + .5) + .5) * CELL, z: 0, r: 0 })); for (const c of this.cl) { let x = 0, z = 0; for (const i of c.L) { x += i.x; z += i.z; } c.x = x / c.L.length; c.z = z / c.L.length; for (const i of c.L) c.r = Math.max(c.r, Math.hypot(i.x - c.x, i.z - c.z)); } }
+  constructor(root, items, hi, lo, { near = 30, far = 220, shadow = true, layer = 0, proxy = false, cap = 900, live = false, dyn = false } = {}) {
+    Object.assign(this, { items, near, far, live }); const n = this.cap = dyn ? cap : Math.max(1, Math.min(cap, items.length)); if (!live) { this.cells = new Map(); for (const it of items) { const k = Math.floor(it.x / CELL) * 4096 + Math.floor(it.z / CELL); (this.cells.get(k) || this.cells.set(k, []).get(k)).push(it); } this.cl = [...this.cells].map(([k, L]) => ({ L, x: (Math.floor(k / 4096 + .5) + .5) * CELL, z: 0, r: 0 })); for (const c of this.cl) { let x = 0, z = 0; for (const i of c.L) { x += i.x; z += i.z; } c.x = x / c.L.length; c.z = z / c.L.length; for (const i of c.L) c.r = Math.max(c.r, Math.hypot(i.x - c.x, i.z - c.z)); } }
     this.sets = [hi, lo].map((ps, k) => {
       if (!ps) return null; const im = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16), ib = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8, 1); im.setUsage(THREE.DynamicDrawUsage); ib.setUsage(THREE.DynamicDrawUsage); ib.array.fill(1);
       const mk = (p, lay, sh) => { const g = p.geo.clone(); g.setAttribute('iA', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('iB', new THREE.InterleavedBufferAttribute(ib, 4, 4)); const m = new THREE.InstancedMesh(g, p.mat, n); m.instanceMatrix = im; m.frustumCulled = false; m.castShadow = sh; m.receiveShadow = k === 0 && lay !== LAYER_REFLECT; m.layers.set(lay); m.count = 0; m.visible = false; root.add(m); return m; };
@@ -19,6 +19,9 @@ export class Inst {          // instanced prop with near/far meshes; the visible
       return { ms, im, ib };
     });
   }
+  static cell(L, k) { let x = 0, z = 0, r = 0; for (const i of L) { x += i.x; z += i.z; } x /= L.length; z /= L.length; for (const i of L) r = Math.max(r, Math.hypot(i.x - x, i.z - z)); return { L, x, z, r, k }; }
+  add(k, L) { if (L.length) this.cl.push(Inst.cell(L, k)); }
+  remove(k) { this.cl = this.cl.filter(c => c.k !== k); }
   update(p, dir, k = 1) {
     const n = [0, 0], F = this.far * k, S = this.sets, put = it => {
       const dx = it.x - p.x, dz = it.z - p.z, d = Math.sqrt(dx * dx + dz * dz); if (d > F) return; if (d > 18 && dx * dir.x + dz * dir.z < d * .38) return; const k = d < this.near || !S[1] ? 0 : 1, s = S[k]; if (!s || n[k] >= this.cap) return; const i = n[k]++; s.im.array.set(it.m, i * 16); const a = s.ib.array, o = i * 8, c = it.c; if (c) { a[o] = c[0]; a[o + 1] = c[1]; a[o + 2] = c[2]; } a[o + 3] = it.s; a[o + 4] = it.roll || 0; a[o + 5] = it.brake || 0; a[o + 6] = it.state || 0; a[o + 7] = it.x4 || 0; };

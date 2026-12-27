@@ -1,6 +1,6 @@
 // Hand-painted (canvas) room backdrops: 12 apartments + 4 shop interiors, 4x4 tiles.
 import * as THREE from 'three/webgpu';
-export function interiorAtlas() {
+export function interiorAtlas(px = 512) {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S * 4; const g = c.getContext('2d'); let sd = 5; const R = (a = 1, b) => { sd = (sd * 16807) % 2147483647; const r = sd / 2147483647; return b === undefined ? r * a : a + r * (b - a); }, pick = a => a[R(a.length) | 0];
   const box = (x, y, w, h, col, r = 3) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
   const shade = (x, y, w, h, a = .35) => { const k = g.createLinearGradient(0, y, 0, y + h); k.addColorStop(0, `rgba(0,0,0,${a})`); k.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = k; g.fillRect(x, y, w, h); };
@@ -29,5 +29,6 @@ export function interiorAtlas() {
     }
     g.restore();
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+  let out = c; if (px !== S) { out = document.createElement('canvas'); out.width = out.height = px * 4; out.getContext('2d').drawImage(c, 0, 0, px * 4, px * 4); }
+  const t = new THREE.CanvasTexture(out); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }

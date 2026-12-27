@@ -12,8 +12,9 @@ export class Traffic {
   }
   lay(c, from, e) { const dx = (e.to.x - from.x) / e.L, dz = (e.to.z - from.z) / e.L, off = e.s.o ? 0 : LANE[e.s.c] || 1.6, m = Math.max(1, Math.round(e.L / 3)); for (let i = 1; i <= m; i++) { const t = (i - .5) / m * e.L; c.path.push([from.x + dx * t - dz * off, from.z + dz * t + dx * off, TOP[e.s.c] || 9]); } c.edge = { from, to: e.to }; }
   spawn(c, p, first) {
+    const pool = (c.type === 'bus' ? this.main : this.roads.list).filter(n => Math.abs(n.x - p.x) < 262 && Math.abs(n.z - p.z) < 262); if (!pool.length) return;
     for (let t = 0; t < 60; t++) {
-      const N = c.type === 'bus' ? this.main : this.roads.list, n = N[this.R() * N.length | 0], d = Math.hypot(n.x - p.x, n.z - p.z), ahead = (n.x - p.x) * p.fx + (n.z - p.z) * p.fz; if (d < (first ? 40 : ahead > 0 ? 120 : 70) || d > 260 || this.cars.some(q => q !== c && Math.hypot(q.x - n.x, q.z - n.z) < 16 + q.hl + c.hl - 4.2)) continue;
+      const n = pool[this.R() * pool.length | 0], d = Math.hypot(n.x - p.x, n.z - p.z), ahead = (n.x - p.x) * p.fx + (n.z - p.z) * p.fz; if (d < (first ? 40 : ahead > 0 ? 120 : 70) || d > 260 || this.cars.some(q => q !== c && Math.hypot(q.x - n.x, q.z - n.z) < 16 + q.hl + c.hl - 4.2)) continue;
       const E = c.type === 'bus' ? n.out.filter(q => /tertiary|secondary/.test(q.s.c)) : n.out, e = E[this.R() * E.length | 0]; c.served = null; c.dwell = 0; c.path = []; this.lay(c, n, e); const q = c.path[0], w = c.path[1] || [e.to.x, e.to.z]; c.x = q[0]; c.z = q[1]; c.a = Math.atan2(e.to.z - n.z, e.to.x - n.x); c.v = 6; c.stuck = 0; c.min = 9; c.last = 1e9; return;
     }
   }

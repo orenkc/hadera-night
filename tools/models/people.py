@@ -142,7 +142,7 @@ def normals(V, F):
     return N / (np.linalg.norm(N, axis=1)[:, None] + 1e-9)
 KINDS = [dict(n='man', beard=1, open=1, f=0, h=1.78, hair='short', seed=1., thick=.006, hood=1), dict(n='woman', open=1, f=1, h=1.66, hair='long', seed=2., coat=1, thick=.006, bag='tote'), dict(n='student', open=1, f=0, h=1.74, hair='short', seed=3., thick=.012, hood=1, bag='back', phone=1, leg=1.12), dict(n='party', f=1, h=1.69, hair='long', seed=4., skirt=.4, phone=0), dict(n='elder', f=0, h=1.68, hair='hat', beard=1, seed=5., belly=.045, wide=1.08, coat=0, old=1, thick=.01, bag='tote', lightbag=1), dict(n='umbrella', f=1, h=1.67, hair='bun', seed=6., coat=1, umbrella=1, thick=.008)]
 WF, IF = 24, 12
-out = sys.argv[1]; meta, blob, off, prev = [], [], 0, []
+out = sys.argv[1]; meta, files, off, prev = [], [], 0, []
 for K in KINDS:
     m, J, k = person(K); F = np.concatenate(m.f); r = np.concatenate(m.r); fr = [skin(m, J, K, i / WF, True, k) for i in range(WF)] + [skin(m, J, K, i / IF, False, k) for i in range(IF)]
     n = len(r); P = np.stack(fr); N = np.stack([normals(v, F) for v in fr]); a0, a1 = m.face
@@ -150,11 +150,14 @@ for K in KINDS:
         c = v[a0:a1].mean(0); e_ = (v[a0:a1] - c) / [.076, .114, .094]; e_ /= np.linalg.norm(e_, axis=1)[:, None] + 1e-9; e_[:, 1] = e_[:, 1] * .55 + .22; w_ = q[a0:a1] * .3 + e_ * .7; q[a0:a1] = w_ / np.linalg.norm(w_, axis=1)[:, None]
     lo, hi = P.min((0, 1)), P.max((0, 1)); stride = 2 * (P[0][r == 4][:, 2].max() - P[0][r == 4][:, 2].min() - .27)
     q = np.round((P - lo) / (hi - lo) * 65535).astype('<u2'); a = np.round(np.clip(N, -1, 1) * 127).astype(np.int8); pack = lambda A: (A.tobytes(), len(A.tobytes()))
+    blob, off = [], 0
     e = dict(n=K['n'], verts=n, tris=len(F), lo=lo.tolist(), hi=hi.tolist(), stride=round(float(stride), 3), walk=WF, idle=IF, at={})
     for key, arr in (('idx', F.astype('<u2')), ('reg', r.astype(np.uint8)), ('pos', q), ('nor', a)):
         b = arr.tobytes(); e['at'][key] = [off, len(b)]; pad = (-len(b)) % 4; blob.append(b + b'\0' * pad); off += len(b) + pad
-    meta.append(e); prev.append((fr, F, r)); print(K['n'], n, 'verts', len(F), 'tris stride', e['stride'])
-open(out + '/people.bin', 'wb').write(b''.join(blob)); json.dump(meta, open(out + '/people.json', 'w')); print(off // 1000, 'KB')
+    meta.append(e); files.append(b''.join(blob)); prev.append((fr, F, r)); print(K['n'], n, 'verts', len(F), 'tris stride', e['stride'])
+os.makedirs(out + '/people', exist_ok=True)
+for e, b in zip(meta, files): open(f"{out}/people/{e['n']}.bin", 'wb').write(b)
+json.dump(meta, open(out + '/people.json', 'w')); print(sum(map(len, files)) // 1000, 'KB')
 if len(sys.argv) > 2:
     from common import *
     reset(); C = {0: (.55, .33, .22), 1: (.03, .02, .015), 2: (.12, .16, .25), 3: (.03, .035, .05), 4: (.02, .02, .02), 5: (.03, .03, .035), 6: (.6, .6, .55), 7: (.3, .05, .06)}

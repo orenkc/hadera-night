@@ -2,8 +2,8 @@
 export const LANE = { residential: 1.65, living_street: 1.4, tertiary: 1.8, secondary: 1.85, unclassified: 1.7 };
 const key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
 export class Roads {
-  constructor(map, margin = 12) {
-    const [x0, z0, x1, z1] = map.meta.play, inside = (x, z) => x > x0 + margin && x < x1 - margin && z > z0 + margin && z < z1 - margin; this.N = new Map(); this.S = [];
+  constructor(map) {
+    const I = map.meta.inner, inside = (x, z) => { let r = false; for (let i = 0, j = I.length - 2; i < I.length; j = i, i += 2) if (I[i + 1] > z !== I[j + 1] > z && x < (I[j] - I[i]) * (z - I[i + 1]) / (I[j + 1] - I[i + 1]) + I[i]) r = !r; return r; }; this.N = new Map(); this.S = [];
     for (const r of map.roads) {
       const P = []; for (let i = 0; i < r.p.length; i += 2) P.push([r.p[i], r.p[i + 1]]);
       let o = r.o || 0; if (!o && /tertiary|secondary/.test(r.c)) { // roundabouts are one-way by definition, OSM leaves it implied
@@ -11,8 +11,12 @@ export class Roads {
       }
       for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if (!inside(...a) || !inside(...b)) continue; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .01) continue; const A = this.node(a), B = this.node(b), s = { A, B, L, c: r.c, n: r.n, o }; if (A === B) continue; this.S.push(s); if (o >= 0) A.out.push({ to: B, s, L }); if (o <= 0) B.out.push({ to: A, s, L }); }
     }
-    this.prune();
+    this.prune(); this.index();
   }
+  /** coarse grid so that nearest-street questions stay cheap on a big map */
+  index() { this.G = new Map(); for (const s of this.S) { const x0 = Math.min(s.A.x, s.B.x), x1 = Math.max(s.A.x, s.B.x), z0 = Math.min(s.A.z, s.B.z), z1 = Math.max(s.A.z, s.B.z); for (let i = Math.floor(x0 / 60); i <= Math.floor(x1 / 60); i++) for (let j = Math.floor(z0 / 60); j <= Math.floor(z1 / 60); j++) { const k = i * 4096 + j; (this.G.get(k) || this.G.set(k, []).get(k)).push(s); } } }
+  /** nodes within r of a point */
+  around(x, z, r) { const o = []; for (const n of this.list) if (Math.abs(n.x - x) < r && Math.abs(n.z - z) < r) o.push(n); return o; }
   node(p) { const k = key(...p); let n = this.N.get(k); if (!n) this.N.set(k, n = { k, x: p[0], z: p[1], out: [] }); return n; }
   /** keep only the largest set of nodes that can all reach each other, so nothing can drive into a trap */
   prune() {
@@ -22,7 +26,8 @@ export class Roads {
     for (const [k, n] of this.N) if (!best.has(n)) this.N.delete(k); else n.out = n.out.filter(e => best.has(e.to)); this.S = this.S.filter(s => best.has(s.A) && best.has(s.B)); this.list = [...best];
   }
   /** nearest point on the network */
-  project(x, z) { let b = null, bd = 1e9; for (const s of this.S) { const dx = s.B.x - s.A.x, dz = s.B.z - s.A.z, t = Math.max(0, Math.min(1, ((x - s.A.x) * dx + (z - s.A.z) * dz) / (s.L * s.L))), px = s.A.x + dx * t, pz = s.A.z + dz * t, d = Math.hypot(px - x, pz - z); if (d < bd) { bd = d; b = { s, t, x: px, z: pz, d }; } } return b; }
+  project(x, z) { const i = Math.floor(x / 60), j = Math.floor(z / 60); for (const r of [1, 3]) { const L = new Set(); for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (const s of this.G.get((i + a) * 4096 + j + b) || []) L.add(s); const q = this.nearest(L, x, z); if (q && q.d < r * 55) return q; } return this.nearest(this.S, x, z); }
+  nearest(L, x, z) { let b = null, bd = 1e9; for (const s of L) { const dx = s.B.x - s.A.x, dz = s.B.z - s.A.z, t = Math.max(0, Math.min(1, ((x - s.A.x) * dx + (z - s.A.z) * dz) / (s.L * s.L))), px = s.A.x + dx * t, pz = s.A.z + dz * t, d = Math.hypot(px - x, pz - z); if (d < bd) { bd = d; b = { s, t, x: px, z: pz, d }; } } return b; }
   /** shortest legal ride between two points: [[x,z]…] along the centreline, plus its length. A scooter may push a wrong-way street at a cost. */
   route(x, z, X, Z, heading = null) {
     const a = this.project(x, z), b = this.project(X, Z); if (!a || !b) return { pts: [[x, z], [X, Z]], len: Math.hypot(X - x, Z - z) };

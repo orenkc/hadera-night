@@ -4,15 +4,15 @@ import { smoothstep } from './ss.js';
 import { pass, Fn, vec2, vec3, vec4, float, uniform, uniformArray, screenUV, screenCoordinate, Loop, max, min, dot, normalize, mix, exp, clamp, getViewPosition, atan, cameraProjectionMatrixInverse, interleavedGradientNoise, luminance, renderOutput, length, int, time, fract, sin, convertToTexture } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
-const MAXL = 28;
 export function buildPost(renderer, scene, camera, lights, opts) {
+  const MAXL = opts.haze || 28;
   const pipe = new THREE.RenderPipeline(renderer);
   const sp = pass(scene, camera, { samples: opts.msaa });
   const col = sp.getTextureNode(), dep = sp.getTextureNode('depth');
   const U = {
     invProj: uniform(new THREE.Matrix4()), camWorld: uniform(new THREE.Matrix4()), camPos: uniform(new THREE.Vector3()),
     P: uniformArray(Array.from({ length: MAXL }, () => new THREE.Vector4())), C: uniformArray(Array.from({ length: MAXL }, () => new THREE.Vector4())), D: uniformArray(Array.from({ length: MAXL }, () => new THREE.Vector4())),
-    n: uniform(0, 'int'), haze: uniform(.00062), fog: uniform(.0026), fogLow: uniform(new THREE.Color(.014, .0175, .029)), fogHigh: uniform(new THREE.Color(.0035, .0055, .012)),
+    n: uniform(0, 'int'), haze: uniform(.00062), fog: uniform(opts.fog || .0026), fogLow: uniform(new THREE.Color(.014, .0175, .029)), fogHigh: uniform(new THREE.Color(.0035, .0055, .012)),
     hlP: uniform(new THREE.Vector3()), hlD: uniform(new THREE.Vector3(0, 0, -1)), hlC: uniform(new THREE.Color(0, 0, 0)), exposure: uniform(1.12), speed: uniform(0), fade: uniform(1),
   };
   const lit = Fn(() => {
@@ -36,7 +36,7 @@ export function buildPost(renderer, scene, camera, lights, opts) {
     });
     c.addAssign(s.mul(U.haze));
     // the scooter's own beam, short march with dithering
-    const j = interleavedGradientNoise(screenCoordinate.xy), b = float(0).toVar(), n = 9;
+    const j = interleavedGradientNoise(screenCoordinate.xy), b = float(0).toVar(), n = opts.beam || 9;
     const tEnd = min(T, 34);
     Loop(n, ({ i }) => {
       const t = float(i).add(j).div(n), tt = t.mul(t).mul(tEnd), P = U.camPos.add(dir.mul(tt)), L = P.sub(U.hlP), l = length(L).add(.05), cs = dot(L.div(l), U.hlD);

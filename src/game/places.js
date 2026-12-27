@@ -6,7 +6,7 @@ export function makePlaces(map, roads, mask, col, shops) {
     return best;
   };
   const near = (x, z) => { let b = 45, n = null; for (const s of roads.S) if (s.n && !/^כיכר/.test(s.n)) { const dx = s.B.x - s.A.x, dz = s.B.z - s.A.z, t = Math.max(0, Math.min(1, ((x - s.A.x) * dx + (z - s.A.z) * dz) / (s.L * s.L))), d = Math.hypot(s.A.x + dx * t - x, s.A.z + dz * t - z); if (d < b) { b = d; n = s.n; } } return n; };
-  const S = [], seen = new Set(); for (const s of shops) { if (s.off || seen.has(s.t)) continue; const p = stop(s.pos[0], s.pos[2], s.n); if (!p) continue; seen.add(s.t); S.push({ ...p, name: s.t, color: s.c, street: near(p.x, p.z), door: [s.pos[0], s.pos[2]] }); }
+  const S = []; for (const s of shops) { if (s.off || S.some(q => q.name === s.t && Math.hypot(q.door[0] - s.pos[0], q.door[1] - s.pos[2]) < 420)) continue; const p = stop(s.pos[0], s.pos[2], s.n); if (!p) continue; S.push({ ...p, name: s.t, color: s.c, street: near(p.x, p.z), door: [s.pos[0], s.pos[2]] }); }
   const D = []; for (const b of map.buildings) {
     if (b.l > 1 || !b.pts) continue; let best = null; b.pts.forEach((p, i) => { const q = b.pts[(i + 1) % b.pts.length], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz); if (L < 5) return; const x = (p[0] + q[0]) / 2, z = (p[1] + q[1]) / 2, n = [dz / L, -dx / L], r = roads.project(x + n[0] * 4, z + n[1] * 4), d = Math.hypot(r.x - x, r.z - z), f = ((r.x - x) * n[0] + (r.z - z) * n[1]) / (d || 1); if (f > .6 && (!best || d < best.d)) best = { x, z, n, d }; }); if (!best) continue;
     const s = stop(best.x, best.z, best.n), st = s && near(s.x, s.z); if (st && !D.some(q => Math.hypot(q.x - s.x, q.z - s.z) < 9)) D.push({ ...s, street: st, door: [best.x, best.z] });

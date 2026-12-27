@@ -4,10 +4,11 @@ import * as THREE from 'three/webgpu';
 import { smoothstep } from './ss.js';
 import { Fn, vec2, vec3, vec4, float, int, ivec2, Loop, If, Break, textureLoad, texture, positionWorld, cameraPosition, normalWorld, diffuseColor, roughness, metalness, uniform, mix, max, min, dot, normalize, exp, clamp } from 'three/tsl';
 
-const PER_CELL = 8, CELL = 6;
+const CELL = 6, COLS = 1024;
 
 export class CityLights {
-  constructor(bounds) {
+  constructor(bounds, perCell = 8) {
+    this.per = perCell;
     [this.x0, this.z0, this.x1, this.z1] = bounds;
     this.list = [];
     this.nx = Math.ceil((this.x1 - this.x0) / CELL); this.nz = Math.ceil((this.z1 - this.z0) / CELL);
@@ -17,44 +18,46 @@ export class CityLights {
     const l = { pos, color, power, radius, size, dir, haze, lamp, weight: 1, id: this.list.length };
     this.list.push(l); return l;
   }
+  /** texel of one light: three stacked rows per band of 1024 */
+  slot(i, row) { return (((i / COLS | 0) * 3 + row) * COLS + i % COLS) * 4; }
   bake() {
-    const n = this.list.length, W = Math.max(n, 1);
-    this.data = new Float32Array(W * 3 * 4);
+    const PER = this.per, n = Math.max(1, this.list.length), bands = Math.ceil(n / COLS);
+    this.data = new Float32Array(COLS * 3 * bands * 4);
     this.list.forEach((l, i) => {
-      this.data.set([l.pos.x, l.pos.y, l.pos.z, l.radius], i * 4);
-      this.data.set([l.color.r * l.power, l.color.g * l.power, l.color.b * l.power, l.size], (W + i) * 4);
-      this.data.set(l.dir ? [l.dir.x, l.dir.y, l.dir.z, 1] : [0, -1, 0, 0], (2 * W + i) * 4);
+      this.data.set([l.pos.x, l.pos.y, l.pos.z, l.radius], this.slot(i, 0));
+      this.data.set([l.color.r * l.power, l.color.g * l.power, l.color.b * l.power, l.size], this.slot(i, 1));
+      this.data.set(l.dir ? [l.dir.x, l.dir.y, l.dir.z, 1] : [0, -1, 0, 0], this.slot(i, 2));
     });
     const tex = (d, w, h, linear) => { const t = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, linear ? THREE.HalfFloatType : THREE.FloatType); t.minFilter = t.magFilter = linear ? THREE.LinearFilter : THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
-    this.lightTex = tex(this.data, W, 3);
-    const { nx, nz } = this, g = new Float32Array(nx * PER_CELL * nz).fill(-1), amb = new Uint16Array(nx * nz * 4), H = THREE.DataUtils.toHalfFloat;
+    this.lightTex = tex(this.data, COLS, 3 * bands);
+    const { nx, nz } = this, g = new Float32Array(nx * PER * nz).fill(-1), amb = new Uint16Array(nx * nz * 4), H = THREE.DataUtils.toHalfFloat;
     const near = Array.from({ length: nx * nz }, () => []), A = new Float32Array(nx * nz * 3);
     for (const l of this.list) { const R = Math.ceil(60 / CELL), ci = Math.floor((l.pos.x - this.x0) / CELL), cj = Math.floor((l.pos.z - this.z0) / CELL); for (let j = Math.max(0, cj - R); j <= Math.min(nz - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) { const d = Math.hypot(l.pos.x - this.x0 - (i + .5) * CELL, l.pos.z - this.z0 - (j + .5) * CELL), q = j * nx + i; if (d < l.radius + CELL * .75) near[q].push([l.power / (Math.max(0, d - 2) ** 2 + 12), l.id]); if (d < 60) { const k = l.power / (d * d + 90) * (1 - d / 60); A[q * 3] += l.color.r * k; A[q * 3 + 1] += l.color.g * k; A[q * 3 + 2] += l.color.b * k; } } }
-    near.forEach((c, q) => { c.sort((a, b) => b[0] - a[0]); for (let k = 0; k < Math.min(PER_CELL, c.length); k++) g[q * PER_CELL + k] = c[k][1]; amb.set([H(A[q * 3]), H(A[q * 3 + 1]), H(A[q * 3 + 2]), H(1)], q * 4); });
-    { const t = this.gridTex = new THREE.DataTexture(g, nx * PER_CELL, nz, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; } this.ambTex = tex(amb, nx, nz, true);
+    near.forEach((c, q) => { c.sort((a, b) => b[0] - a[0]); for (let k = 0; k < Math.min(PER, c.length); k++) g[((q / nx | 0) * PER + k) * nx + q % nx] = c[k][1]; amb.set([H(A[q * 3]), H(A[q * 3 + 1]), H(A[q * 3 + 2]), H(1)], q * 4); });
+    { const t = this.gridTex = new THREE.DataTexture(g, nx, nz * PER, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; } this.ambTex = tex(amb, nx, nz, true);
     this.ambient = uniform(.042);
     return this;
   }
   /** weights let shadow-casting spotlights take over the lamps nearest the rider without double lighting */
   setWeights(lamps) {
-    const W = this.list.length; let dirty = false;
-    for (const l of lamps) { const o = (W + l.id) * 4, k = l.power * l.weight; if (Math.abs(this.data[o + 1] - l.color.g * k) > 1e-4) { this.data[o] = l.color.r * k; this.data[o + 1] = l.color.g * k; this.data[o + 2] = l.color.b * k; dirty = true; } }
+    let dirty = false;
+    for (const l of lamps) { const o = this.slot(l.id, 1), k = l.power * l.weight; if (Math.abs(this.data[o + 1] - l.color.g * k) > 1e-4) { this.data[o] = l.color.r * k; this.data[o + 1] = l.color.g * k; this.data[o + 2] = l.color.b * k; dirty = true; } }
     if (dirty) this.lightTex.needsUpdate = true;
   }
   /** emissive term to add on any standard material. wrap softens foliage; spec scales highlights */
   node({ wrap = 0, spec = 1, ao = 1, back = 0, cap = 0 } = {}) {
-    const { x0, z0, nx, nz } = this;
+    const { x0, z0, nx, nz, per: PER } = this;
     return Fn(() => {
       const P = positionWorld, N = normalize(normalWorld), V = normalize(cameraPosition.sub(P));
       const alb = diffuseColor.rgb.mul(float(1).sub(metalness)), F0 = mix(vec3(.04), diffuseColor.rgb, metalness);
       const rel = P.xz.sub(vec2(x0, z0)).div(CELL).toVar();
       const cell = ivec2(clamp(rel, vec2(0), vec2(nx - 1, nz - 1))).toVar();
       const sum = vec3(0).toVar(), nv = max(dot(N, V), 1e-3).toVar(), r = max(roughness, .06).toVar();
-      Loop({ start: int(0), end: int(PER_CELL), type: 'int' }, ({ i }) => {
-        const id = textureLoad(this.gridTex, ivec2(cell.x.mul(PER_CELL).add(i), cell.y)).r.toVar();
+      Loop({ start: int(0), end: int(PER), type: 'int' }, ({ i }) => {
+        const id = textureLoad(this.gridTex, ivec2(cell.x, cell.y.mul(PER).add(i))).r.toVar();
         If(id.lessThan(0), () => { Break(); });
         {
-          const ix = int(id.add(.5)), a = textureLoad(this.lightTex, ivec2(ix, 0)).toVar(), b = textureLoad(this.lightTex, ivec2(ix, 1)).toVar(), c = textureLoad(this.lightTex, ivec2(ix, 2)).toVar();
+          const ix = int(id.add(.5)), u = ix.mod(COLS), w = ix.div(COLS).mul(3), a = textureLoad(this.lightTex, ivec2(u, w)).toVar(), b = textureLoad(this.lightTex, ivec2(u, w.add(1))).toVar(), c = textureLoad(this.lightTex, ivec2(u, w.add(2))).toVar();
           const D = a.xyz.sub(P), d2 = dot(D, D).toVar(), d = d2.sqrt().toVar(), L = D.div(d).toVar();
           const fall = clamp(float(1).sub(d.div(a.w).pow(4)), 0, 1).pow(2).div(d2.add(b.w.mul(b.w)).add(.05));
           const ca = dot(L.negate(), c.xyz), cone = mix(float(1), smoothstep(.16, .74, ca).mul(.975).add(.025), c.w.equal(1).select(1, 0));

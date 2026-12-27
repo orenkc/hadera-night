@@ -8,6 +8,15 @@ const WALLS = ['#f1ede3', '#ece4d2', '#e6e2da', '#efe3c6', '#e3d6c2', '#dfe0dc',
 const TRIM = ['#2a2623', '#4a4d50', '#d9d6cf', '#3a2b20'].map(lin), SHUT = ['#d8d2c4', '#bfb8a8', '#8f8a80', '#c9c4ba', '#6d5a48'].map(lin);
 export const CHUNK = 130, key = b => { let x = 0, z = 0; for (let i = 0; i < b.p.length; i += 2) { x += b.p[i]; z += b.p[i + 1]; } return `${Math.floor(x / b.p.length * 2 / CHUNK)},${Math.floor(z / b.p.length * 2 / CHUNK)}`; };
 
+/** outline, orientation and height without building anything */
+export function shape(b) { const pts = []; for (let i = 0; i < b.p.length; i += 2) pts.push([b.p[i], b.p[i + 1]]); let A = 0; for (let i = 0; i < pts.length; i++) { const [x, z] = pts[i], [X, Z] = pts[(i + 1) % pts.length]; A += x * Z - X * z; } if (A < 0) pts.reverse(); b.pts = pts; const F = b.f, tower = F >= 12; b.H = .14 + (b.s ? 4.1 : F <= 2 ? 3.1 : 3.5) + (F - 1) * (tower ? 3.4 : 3.1); return b; }
+/** silhouettes for the horizon: every building as a slightly shrunken block with windows drawn by the shader (uv = metres, colour = wall) */
+export function silhouettes(buildings, cell = 420) {
+  const M = new Map(); for (const b of buildings) { const k = `${Math.floor(b.pts[0][0] / cell)},${Math.floor(b.pts[0][1] / cell)}`, g = M.get(k) || M.set(k, new Geo()).get(k), s = hashStr(b.id) % 997 / 997, H = b.H + (b.f <= 2 ? .8 : .5), c = [.3 + s * .12, .28 + s * .1, .24 + s * .1], n = b.pts.length; let u = Math.floor(s * 900) * 3.5; const I = b.pts.map((p, i) => { const a = b.pts[(i + n - 1) % n], q = b.pts[(i + 1) % n], L0 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, L1 = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n0 = [(p[1] - a[1]) / L0, -(p[0] - a[0]) / L0], n1 = [(q[1] - p[1]) / L1, -(q[0] - p[0]) / L1]; return [p[0] - (n0[0] + n1[0]) * .35, p[1] - (n0[1] + n1[1]) * .35]; });
+    I.forEach((p, i) => { const q = I[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < .3) return; const N = [(q[1] - p[1]) / L, 0, -(q[0] - p[0]) / L]; g.quad([[q[0], 0, q[1]], [p[0], 0, p[1]], [p[0], H, p[1]], [q[0], H, q[1]]], N, [[u, 0], [u + L, 0], [u + L, H], [u, H]], c); u += Math.ceil(L / 3.5) * 3.5; });
+    const e = Earcut.triangulate ? Earcut.triangulate(I.flat(), null, 2) : Earcut(I.flat(), null, 2), id = I.map(p => g.v(p[0], H, p[1], 0, 1, 0, 0, -9, c)); for (let i = 0; i < e.length; i += 3) { const [a, b2, d] = [I[e[i]], I[e[i + 1]], I[e[i + 2]]]; (b2[0] - a[0]) * (d[1] - a[1]) - (b2[1] - a[1]) * (d[0] - a[0]) > 0 ? g.tri(id[e[i]], id[e[i + 2]], id[e[i + 1]]) : g.tri(id[e[i]], id[e[i + 1]], id[e[i + 2]]); } }
+  return [...M.values()].map(g => g.raw());
+}
 /** hi = full detail. roadsNear null: reuse what an earlier light pass stored on the buildings (b.si, b.es) */
 export function generate(buildings, roadsNear, shopNames, hi) {
   const chunks = new Map(), out = { ac: [], boiler: [], planter: [], cafe: [], signs: [], doorLights: [], meshes: [] };
@@ -130,11 +139,17 @@ export function generate(buildings, roadsNear, shopNames, hi) {
       const ph = tower ? 1.1 : .95; boxf(P, mg, L - mg, H, H + ph, -.2, .0, wall); if (eyebrow) boxf(P, 0, L, H - .1, H + .05, 0, .16, mul(wall, .97));
       if (L > 4) { const s = R() < .5 ? .17 : L - .17, q = hi ? 6 : 0, r = .05; for (let i = 0; i < q; i++) { const a = i / q * 6.2832, z = (i + 1) / q * 6.2832, g = G.trim, v = (u, y) => g.v(...W(s + Math.cos(u) * r, y, .09 + Math.sin(u) * r), ...N(Math.cos(u), 0, Math.sin(u)), 0, y, mul(wall, .6)); const A_ = v(a, y0), B_ = v(z, y0), C_ = v(z, H), D_ = v(a, H); g.tri(A_, D_, C_); g.tri(A_, C_, B_); } }
     });
-    // ---- roof
-    const ear = Earcut.triangulate ? Earcut.triangulate(pts.flat(), null, 2) : Earcut(pts.flat(), null, 2), tr = []; for (let i = 0; i < ear.length; i += 3) tr.push([ear[i], ear[i + 1], ear[i + 2]]); const g = G.roof, id = pts.map(q => g.v(q[0], H + .02, q[1], 0, 1, 0, q[0], q[1], [.5, .5, .5]));
+    // ---- roof: small houses mostly wear tiles, everything else is flat with boilers
+    const tiled = F <= 2 && Math.abs(A) < 640 && hashStr(b.id + 'r') % 100 < 62; b.tiled = tiled;
+    if (tiled) {
+      let ux = 1, uz = 0, bl = 0; for (const e of E) if (e.L > bl) { bl = e.L; [ux, uz] = e.t; } let a0 = 1e9, a1 = -1e9, c0 = 1e9, c1 = -1e9; for (const [x, z] of pts) { const u = x * ux + z * uz, v = -x * uz + z * ux; a0 = Math.min(a0, u); a1 = Math.max(a1, u); c0 = Math.min(c0, v); c1 = Math.max(c1, v); }
+      if (c1 - c0 > a1 - a0) { [ux, uz] = [-uz, ux]; [a0, a1, c0, c1] = [c0, c1, -a1, -a0]; } const w2 = (c1 - c0) / 2, mid = (c0 + c1) / 2, r0 = a0 + w2 * .8, r1 = Math.max(r0 + .01, a1 - w2 * .8), hR = Math.min(2.6, w2 * .52), Y = H + .9, tile = [[.34, .085, .035], [.27, .075, .04], [.38, .12, .05]][hashStr(b.id) % 3], ridge = p => { const u = Math.max(r0, Math.min(r1, p[0] * ux + p[1] * uz)); return [u * ux - mid * uz, Y + hR, u * uz + mid * ux]; };
+      pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], e = E[i]; if (e.L < .05) return; const n = e.n, o = .45, P0 = [p[0] + n[0] * o, Y - .12, p[1] + n[1] * o], Q0 = [q[0] + n[0] * o, Y - .12, q[1] + n[1] * o], R0 = ridge(p), R1 = ridge(q), nn = [n[0] * .5, .86, n[1] * .5]; G.roof.quad([Q0, P0, R0, R1], nn, [[0, 0], [e.L, 0], [e.L, 3], [0, 3]], tile); if (hi) G.trim.quad([[Q0[0], Y - .3, Q0[2]], [P0[0], Y - .3, P0[2]], P0, Q0], [n[0], 0, n[1]], [[0, 0], [1, 0], [1, 1], [0, 1]], [.5, .47, .42]); });
+    }
+    const ear = Earcut.triangulate ? Earcut.triangulate(pts.flat(), null, 2) : Earcut(pts.flat(), null, 2), tr = []; for (let i = 0; i < ear.length; i += 3) tr.push([ear[i], ear[i + 1], ear[i + 2]]); const g = tiled ? new Geo() : G.roof, id = pts.map(q => g.v(q[0], H + .02, q[1], 0, 1, 0, q[0], q[1], [.5, .5, .5]));
     for (const [a, c, d] of tr) { const [A1, B1, C1] = [pts[a], pts[c], pts[d]]; ((B1[0] - A1[0]) * (C1[1] - A1[1]) - (B1[1] - A1[1]) * (C1[0] - A1[0])) > 0 ? g.tri(id[a], id[d], id[c]) : g.tri(id[a], id[c], id[d]); }
     const sbx = (x, z, w, d, h, y) => { const a = [[x - w, z - d], [x + w, z - d], [x + w, z + d], [x - w, z + d]], q = G.plaster; for (let i = 0; i < 4; i++) { const A_ = a[i], B_ = a[(i + 1) % 4], n = [(B_[1] - A_[1]), -(B_[0] - A_[0])], l = Math.hypot(...n); q.quad([[B_[0], y, B_[1]], [A_[0], y, A_[1]], [A_[0], y + h, A_[1]], [B_[0], y + h, B_[1]]], [n[0] / l, 0, n[1] / l], [[0, 0], [2, 0], [2, h], [0, h]], wall); } q.quad([[a[3][0], y + h, a[3][1]], [a[2][0], y + h, a[2][1]], [a[1][0], y + h, a[1][1]], [a[0][0], y + h, a[0][1]]], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], wall); };
-    sbx(cx, cz, 2.2, 1.7, 2.6, H); if (b.l < 2 && !tower) for (let k = 0; k < Math.min(8, F * 1.4); k++) { const a = k / 8 * 6.283; const x = cx + Math.cos(a) * 5, z = cz + Math.sin(a) * 5; out.boiler.push([x, H, z, Math.PI]); }
+    if (!tiled) sbx(cx, cz, 2.2, 1.7, 2.6, H); if (b.l < 2 && !tower && !tiled) for (let k = 0; k < Math.min(8, F * 1.4); k++) { const a = k / 8 * 6.283; const x = cx + Math.cos(a) * 5, z = cz + Math.sin(a) * 5; out.boiler.push([x, H, z, Math.PI]); }
     b.H = H; b.pts = pts; b.cx = cx; b.cz = cz;
   }
   for (const c of chunks.values()) for (const m of mats) if (c[m].i.length) out.meshes.push({ k: c.k, mat: m, raw: c[m].raw(m === 'glowdisc') });

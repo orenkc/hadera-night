@@ -1,37 +1,31 @@
-// The city's masonry: a light version of everything, plus full detail streamed in around the rider.
+// The city's masonry in three tiers: silhouettes to the horizon, light facades around you, full detail next to you.
 import * as THREE from 'three/webgpu';
-import { generate, key, CHUNK } from './bldgen.js';
+import { key, silhouettes } from './bldgen.js';
+import { job } from './bldworker.js';
 import { toGeometry } from './geometry.js';
 import { LAYER_NOREFLECT } from '../render/materials.js';
-const SOLID = ['plaster', 'stone', 'trim', 'shutter', 'roll', 'roof'];
-const cat = (A, T) => { const o = new T(A.reduce((s, a) => s + a.length, 0)); let n = 0; for (const a of A) { o.set(a, n); n += a.length; } return o; };
 export class Blocks {
-  constructor(map, near, shops) {
-    this.out = generate(map.buildings, near, shops, false); this.by = {}; for (const b of map.buildings) (this.by[key(b)] ??= { k: key(b), B: [], hi: [], state: 0 }).B.push(b); this.shops = shops; this.queue = []; this.drop = [];
-    for (const c of Object.values(this.by)) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const b of c.B) for (const p of b.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } Object.assign(c, { x0, x1, z0, z1, rich: c.B.some(b => b.l < 2) }); }
+  constructor(map, shops) {
+    this.by = {}; this.shops = shops; this.queue = []; this.drop = []; for (const b of map.buildings) (this.by[key(b)] ??= { k: key(b), B: [], lo: [], hi: [], sLo: 0, sHi: 0 }).B.push(b); this.all = Object.values(this.by);
+    for (const c of this.all) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const b of c.B) for (const p of b.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } Object.assign(c, { x0, x1, z0, z1, rich: c.B.some(b => b.l < 2) }); } this.map = map;
   }
-  /** scene side; M = materials */
-  mount(scene, M, far) {
-    this.scene = scene; this.M = M; this.r = 105 * far; const g = {}; for (const m of this.out.meshes) (g[m.k] ??= []).push(m);
-    for (const [k, L] of Object.entries(g)) {
-      const c = this.by[k], S = L.filter(m => SOLID.includes(m.mat)).map(m => m.raw); c.lo = []; let off = 0; const I = S.map(r => { const a = r.i.map(v => v + off); off += r.p.length / 3; return a; });
-      const add = (raw, mat, shadow) => { const m = new THREE.Mesh(toGeometry(raw), mat); m.matrixAutoUpdate = false; m.receiveShadow = shadow; m.name = 'lo'; scene.add(m); c.lo.push(m); };
-      if (S.length) add({ p: cat(S.map(r => r.p), Float32Array), n: cat(S.map(r => r.n), Int8Array), u: cat(S.map(r => r.u), Float32Array), c: cat(S.map(r => r.c), Uint16Array), i: cat(I, Uint32Array), e: null }, M.far, true); for (const m of L) if (!SOLID.includes(m.mat)) add(m.raw, M[m.mat], false);
-    }
-    this.out.meshes = null;
-    try { this.w = new Worker(new URL('./bldworker.js', import.meta.url), { type: 'module' }); this.w.onmessage = e => this.got(e.data); this.w.onerror = () => { this.w = null; for (const c of Object.values(this.by)) if (c.state === 1) c.state = 0; }; this.w.postMessage({ blocks: Object.fromEntries(Object.values(this.by).filter(c => c.rich).map(c => [c.k, c.B.map(({ pts, ...b }) => b)])), shops: this.shops }); } catch { this.w = null; }
+  mount(scene, M, { loR, hiR, mirrorR, phone }, hooks) {
+    Object.assign(this, { scene, M, loR, hiR, mirrorR, hooks, trimR: phone ? -1 : 40 }); for (const raw of silhouettes(this.map.buildings)) { const m = new THREE.Mesh(toGeometry(raw), M.skyline); m.matrixAutoUpdate = false; m.name = 'skyline'; scene.add(m); }
+    try { this.w = new Worker(new URL('./bldworker.js', import.meta.url), { type: 'module' }); this.w.onmessage = e => this.got(e.data); this.w.onerror = () => { this.w = null; for (const c of this.all) { if (c.sLo === 1) c.sLo = 0; if (c.sHi === 1) c.sHi = 0; } }; this.w.postMessage({ blocks: Object.fromEntries(this.all.map(c => [c.k, c.B.map(({ pts, ...b }) => b)])), shops: this.shops }); } catch { this.w = null; }
   }
-  got({ k, M }) { const c = this.by[k]; if (c.state !== 1) return; c.wait = M.length; for (const m of M) this.queue.push([c, m]); }
+  ask(c, hi) { c[hi ? 'sHi' : 'sLo'] = 1; if (this.w) this.w.postMessage({ k: c.k, hi }); else this.got({ k: c.k, hi, ...job(c.B, this.shops, hi) }); }
+  got(d) { const c = this.by[d.k], s = d.hi ? 'sHi' : 'sLo'; if (c[s] !== 1) return; c[d.hi ? 'wHi' : 'wLo'] = d.M.length; for (const m of d.M) this.queue.push([c, m, d.hi]); if (!d.hi) this.hooks.add(c.k, d); if (!d.M.length) c[s] = 2; }
   dist(c, x, z) { return Math.hypot(Math.max(c.x0 - x, 0, x - c.x1), Math.max(c.z0 - z, 0, z - c.z1)); }
+  shed(c, hi) { const L = hi ? c.hi : c.lo; for (const m of L) { m.visible = false; this.drop.push(m); } if (hi) { c.hi = []; c.sHi = 0; } else { c.lo = []; c.sLo = 0; this.hooks.remove(c.k); } this.queue = this.queue.filter(q => q[0] !== c || q[2] !== hi); this.show(c); }
   /** call every frame; uploads at most `budget` meshes so detail never costs a dropped frame */
   update(x, z, budget = 1) {
-    if ((this.tick = (this.tick || 0) + 1) % 10 === 1 || budget > 1) { const need = []; for (const c of Object.values(this.by)) { if (!c.rich) continue; const d = this.dist(c, x, z); if (d < this.r && !c.state) need.push([d, c]); else if (d > this.r + 45 && c.state) { this.swap(c, false); for (const m of c.hi) this.drop.push(m); c.hi = []; c.state = 0; this.queue = this.queue.filter(q => q[0] !== c); } } need.sort((a, b) => a[0] - b[0]); for (const [, c] of need) { c.state = 1; if (this.w) this.w.postMessage({ k: c.k }); else { this.got({ k: c.k, M: generate(c.B, null, this.shops, true).meshes }); break; } } }
-    for (let i = 0; i < budget && this.queue.length; i++) { const [c, m] = this.queue.shift(), o = new THREE.Mesh(toGeometry(m.raw), this.M[m.mat]); o.matrixAutoUpdate = false; o.receiveShadow = m.mat !== 'glass' && m.mat !== 'glowdisc'; o.name = 'hi_' + m.mat; o.visible = false; this.scene.add(o); this.M.bindEnv(o); c.hi.push(o); if (!--c.wait) { c.state = 2; this.swap(c, true); } }
+    if ((this.tick = (this.tick || 0) + 1) % 10 === 1 || budget > 1) { const need = []; let busy = 0; for (const c of this.all) { const d = this.dist(c, x, z); busy += (c.sLo === 1) + (c.sHi === 1); if (d < this.loR && !c.sLo) need.push([d, c, false]); else if (d > this.loR + 60 && c.sLo) this.shed(c, false); if (c.rich && d < this.hiR && !c.sHi) need.push([d + 20, c, true]); else if (d > this.hiR + Math.max(20, this.hiR * .4) && c.sHi) this.shed(c, true); } need.sort((a, b) => a[0] - b[0]); for (const [, c, hi] of need.slice(0, this.w ? Math.max(0, 6 - busy) : 1)) this.ask(c, hi); }
+    for (let i = 0; i < budget && this.queue.length; i++) { const [c, m, hi] = this.queue.shift(), o = new THREE.Mesh(toGeometry(m.raw), this.M[m.mat]), glow = m.mat === 'glass' || m.mat === 'glowdisc'; o.matrixAutoUpdate = false; o.receiveShadow = !glow; o.name = (hi ? 'hi_' : 'lo_') + m.mat; o.visible = false; this.scene.add(o); this.M.bindEnv(o); (hi ? c.hi : c.lo).push(o); if (!--c[hi ? 'wHi' : 'wLo']) { c[hi ? 'sHi' : 'sLo'] = 2; c.layer = -1; this.show(c); } }
     const d = this.drop.pop(); if (d) { this.scene.remove(d); d.geometry.dispose(); }
   }
-  swap(c, hi) { for (const m of c.hi) m.visible = hi; for (const m of c.lo) m.visible = !hi; }
-  /** reflections and far masonry: keep only what a puddle can resolve */
-  mirror(p, far) { for (const c of Object.values(this.by)) { if (!c.lo) continue; const near = this.dist(c, p.x, p.z) < 95 * far, L = near ? 0 : LAYER_NOREFLECT; if (c.layer === L && c.state !== 1 && c.done === c.state) continue; c.layer = L; c.done = c.state; for (const m of c.lo) m.layers.set(m.material === this.M.far ? L : 0); for (const m of c.hi) m.layers.set(m.name === 'hi_glass' || m.name === 'hi_glowdisc' ? 0 : m.name === 'hi_trim' && this.dist(c, p.x, p.z) > 40 ? LAYER_NOREFLECT : L); } }
-  get busy() { return this.queue.length > 0 || Object.values(this.by).some(c => c.state === 1); }
-  async settle(x, z) { for (let i = 0; i < 400; i++) { this.update(x, z, 40); if (!this.busy) return true; await new Promise(r => setTimeout(r, 15)); } return false; }
+  show(c) { const h = c.sHi === 2; for (const m of c.hi) m.visible = h; for (const m of c.lo) m.visible = !h && c.sLo === 2; }
+  /** reflections: keep only what a puddle can resolve */
+  mirror(p) { for (const c of this.all) { if (!c.sLo) continue; const d = this.dist(c, p.x, p.z), L = d < this.mirrorR ? 0 : LAYER_NOREFLECT, key = L * 2 + (d > 40); if (c.layer === key) continue; c.layer = key; for (const m of c.lo) m.layers.set(m.name === 'lo_far' ? L : 0); for (const m of c.hi) m.layers.set(m.name === 'hi_glass' || m.name === 'hi_glowdisc' ? 0 : m.name === 'hi_trim' && d > this.trimR ? LAYER_NOREFLECT : L); } }
+  get busy() { return this.queue.length > 0 || this.all.some(c => c.sLo === 1 || c.sHi === 1); }
+  async settle(x, z) { for (let i = 0; i < 900; i++) { this.update(x, z, 60); if (!this.busy && !this.all.some(c => { const d = this.dist(c, x, z); return d < this.loR && !c.sLo || c.rich && d < this.hiR && !c.sHi; })) return true; await new Promise(r => setTimeout(r, 12)); } return false; }
 }
