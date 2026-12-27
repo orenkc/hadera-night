@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { smoothstep } from './ss.js';
+import { ENV as E } from './env.js';
 import { Fn, vec2, vec3, vec4, float, int, texture, uv, attribute, positionWorld, positionLocal, normalWorld, normalLocal, cameraPosition, cameraViewMatrix, reflector, screenUV, screenCoordinate, interleavedGradientNoise, mix, max, min, abs, sign, dot, normalize, clamp, fract, floor, sin, cos, exp, pow, hash, normalMap, triplanarTexture, uniform, time, Loop, If, vertexColor, frontFacing, cross, step, reflect, faceDirection, instanceIndex, varying } from 'three/tsl';
 
 export const LAYER_GROUND = 1, LAYER_NOREFLECT = 2, LAYER_REFLECT = 3;
@@ -41,8 +42,8 @@ export function makeMaterials(lights, opts) {
   const refl = reflector({ target: plane, resolutionScale: opts.reflScale, generateMipmaps: true, bounces: false });
   const base = refl.reflector, gv = base.getVirtualCamera.bind(base);
   base.getVirtualCamera = cam => { const v = gv(cam); v.layers.set(0); v.layers.enable(LAYER_REFLECT); return v; };
-  M.wet = uniform(1);
-  const reflection = (rough, N, strength = 1) => Fn(() => {
+  M.wet = E.wet; const day = E.day, dn = (a, b) => mix(vec3(...a), vec3(...b), day);
+  const reflection = (rough, N, strength = 1, dry = 0) => Fn(() => {
     // rough wet surfaces stretch reflections toward the viewer: smear along screen Y, a little along X
     const suv = vec2(screenUV.x.oneMinus(), screenUV.y), dist = cameraPosition.sub(positionWorld).length();
     const j = interleavedGradientNoise(screenCoordinate.xy).sub(.5), d = vec2(N.x, N.z).mul(.09).div(dist.mul(.08).add(1));
@@ -52,19 +53,22 @@ export function makeMaterials(lights, opts) {
     for (let i = 0; i < n; i++) { const t = float((i + .5) / n * 2 - 1).add(j.mul(2 / n)); s.addAssign(min(refl.sample(suv.add(d).add(vec2(j.mul(rough).mul(.05).mul(i % 2 ? 1 : -1), t.mul(span).mul(.62)))).level(lod).rgb, vec3(5.5)).mul(float(1).sub(t.mul(t).mul(.75)))); }
     s.divAssign(n * .75);
     const F = float(.022).add(float(.978).mul(pow(float(1).sub(nv), 5))).mul(float(1).sub(rough.mul(.55)));
-    return s.mul(F).mul(strength);
+    return s.mul(F).mul(strength).mul(max(M.wet, E.pool).mul(1 - dry).add(dry)).mul(day.mul(-.38).add(1));
   })();
   // ------------------------------------------------ ground
-  const ground = ({ slot, scale, rot = 0, tint = [1, 1, 1], puddle = 0, wetRough = .5, dark = .5, normal = 1, bump = .35, refl: rs = 1.5, paint = false, crackle = 0 }) => {
+  const ground = ({ slot, scale, rot = 0, tint = [1, 1, 1], tintDay = null, meadow = 0, puddle = 0, wetRough = .5, dark = .5, normal = 1, bump = .35, refl: rs = 1.5, paint = false, crackle = 0 }) => {
     const m = new THREE.MeshStandardNodeMaterial(), T = TEX[slot], c = Math.cos(rot), s = Math.sin(rot);
     const p = positionWorld.xz, g = vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).mul(scale);
     const big = nz(p, 1 / 23).toVar(), mid = nz(p, 1 / 5.3).toVar(), g2 = g.mul(.37).add(vec2(.31, .77));
     const orm = texture(T.r, g).toVar(), hgt = orm.b;
     // puddles sit in low, broad dips and break up along the aggregate
-    const pud = puddle ? smoothstep(.0, .11, big.r.mul(.68).add(mid.g.mul(.32)).sub(float(1).sub(puddle)).sub(hgt.sub(.5).mul(.07))).toVar() : float(0);
+    const pud = puddle ? smoothstep(.0, .11, big.r.mul(.68).add(mid.g.mul(.32)).sub(float(1).sub(E.pool.mul(puddle))).sub(hgt.sub(.5).mul(.07))).toVar() : float(0);
     const film = mix(float(.62), float(1), smoothstep(.3, .66, big.b)).mul(M.wet);
     let a = texture(T.c, g).rgb; if (crackle) a = mix(a, texture(T.c, g2).rgb, .45);
-    a = a.mul(vec3(...tint)).mul(mix(.72, 1.18, mid.r)).mul(mix(.86, 1.1, big.g));
+    a = a.mul(tintDay ? dn(tint, tintDay) : vec3(...tint)); if (meadow) { // winter meadow: lush and dry patches, clover, and here and there anemones and chrysanthemums
+      const lush = smoothstep(.35, .7, big.r), q = p.mul(3.1), id = floor(q), f = fract(q).sub(.5), h = hash(id.x.add(id.y.mul(131)).add(9000)), o = vec2(hash(id.x.mul(7).add(id.y.mul(57)).add(4000)), hash(id.x.mul(17).add(id.y.mul(29)).add(7000))).sub(.5).mul(.6), dst = cameraPosition.sub(positionWorld).length(), bed = smoothstep(.56, .66, nz(p, 1 / 31).a), dot_ = smoothstep(.17, .09, f.sub(o).length()).mul(step(mix(float(.995), float(.62), bed), h)).mul(smoothstep(70, 20, dst)), kind = hash(id.x.mul(5).add(id.y.mul(3)).add(100));
+      a = a.mul(mix(vec3(1.12, 1.03, .74), vec3(.84, 1.08, .74), lush.mul(.75).add(.25))); a = mix(a, a.mul(vec3(1.9, 1.75, .7)), bed.mul(smoothstep(20, 90, dst)).mul(.35)); a = mix(a, kind.lessThan(.55).select(vec3(.85, .62, .03), kind.lessThan(.82).select(vec3(.72, .03, .03), vec3(.75, .73, .7))).mul(day.mul(.8).add(.2)), dot_); }
+    a = a.mul(mix(.72, 1.18, mid.r)).mul(mix(.86, 1.1, big.g));
     if (crackle) { // tar-sealed cracks and patched trenches
       const cr = smoothstep(.022, .006, abs(mid.b.sub(.5))).mul(smoothstep(.52, .62, big.a)); a = a.mul(float(1).sub(cr.mul(.6)));
     }
@@ -72,7 +76,7 @@ export function makeMaterials(lights, opts) {
     if (paint) { a = mix(a, vec3(...paint), smoothstep(.42, .72, hgt.mul(.55).add(mid.a.mul(.8))).mul(.9)); rgh = rgh.mul(.82); }
     m.colorNode = vec4(a.mul(mix(float(1), float(dark), film)).mul(mix(float(1), float(.62), pud)).mul(orm.r), 1);
     const rr = clamp(mix(rgh, float(.035), pud), .03, 1).toVar(); m.roughnessNode = rr; m.metalnessNode = float(0);
-    const nm = texture(T.n, g).xy.mul(2).sub(1), rip = nz(p.add(time.mul(vec2(.05, .03))), .9).xy.sub(.5).mul(.035);
+    const nm = texture(T.n, g).xy.mul(2).sub(1), rings = (sc, sd) => { const q = p.mul(sc).add(sd), id = floor(q), f = fract(q).sub(.5), h = hash(id.x.add(id.y.mul(157)).add(3000 + sd * 99)), ph = fract(time.mul(1.5).add(h.mul(7))), o = vec2(hash(id.x.mul(3).add(id.y.mul(41)).add(floor(time.mul(1.5).add(h.mul(7))).mul(13)).add(2000)), h).sub(.5).mul(.5), v = f.sub(o), l = v.length().max(.001), w = l.sub(ph.mul(.42)); return v.div(l).mul(sin(w.mul(46))).mul(smoothstep(.09, .0, abs(w))).mul(ph.oneMinus()); }, rip = nz(p.add(time.mul(vec2(.05, .03).mul(E.wind.mul(1.5).add(.4)))), .9).xy.sub(.5).mul(.035).mul(E.wind.mul(.8).add(.6)).add(puddle && !opts.phone ? rings(2.6, .3).add(rings(4.1, .7)).mul(E.rain).mul(.16) : puddle ? rings(2.6, .3).mul(E.rain).mul(.2) : vec2(0));
     const nx = nm.x.mul(c).add(nm.y.mul(s)), nyy = nm.y.mul(c).sub(nm.x.mul(s));
     const k = mix(float(normal), float(0), pud).mul(float(1).sub(film.mul(.35)));
     const Nw = normalize(vec3(nx.mul(k).add(rip.x.mul(pud)), 1, nyy.negate().mul(k).add(rip.y.mul(pud)))).toVar();
@@ -80,22 +84,22 @@ export function makeMaterials(lights, opts) {
     m.emissiveNode = city({ spec: smoothstep(.07, .24, rr) }).add(reflection(rr, vec3(Nw.x.mul(bump), Nw.y, Nw.z.mul(bump)), rs));
     m.envMapIntensity = 0; return m;
   };
-  M.asphalt = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .435, wetRough: .4, dark: .36, normal: .9, crackle: 1 });
-  M.service = ground({ slot: 'asphalt', scale: 1 / 3, rot: .5, tint: [1.05, 1.03, 1.08], puddle: .45, wetRough: .55, dark: .55, normal: .9, crackle: 1 });
-  M.walk = ground({ slot: 'pavers', scale: 1 / 2.5, tint: [1.15, 1.2, 1.3], puddle: .4, wetRough: .4, dark: .42, normal: .9, refl: .95 });
-  M.plaza = ground({ slot: 'plaza', scale: 1 / 1.8, rot: .3, tint: [.95, .98, 1.05], puddle: .4, wetRough: .42, dark: .45, normal: .8, refl: .95 });
-  M.path = ground({ slot: 'pavers', scale: 1 / 2.5, rot: .8, tint: [1.5, 1.15, .95], puddle: .36, wetRough: .55, dark: .6 });
-  M.grass = ground({ slot: 'grass', scale: 1 / 2, tint: [.22, .36, .22], wetRough: .85, dark: .7, normal: 1.2, refl: .06 });
+  M.asphalt = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], tintDay: [1.15, 1.13, 1.12], puddle: .435, wetRough: .4, dark: .36, normal: .9, crackle: 1 });
+  M.service = ground({ slot: 'asphalt', scale: 1 / 3, rot: .5, tint: [1.05, 1.03, 1.08], tintDay: [1.5, 1.44, 1.36], puddle: .45, wetRough: .55, dark: .55, normal: .9, crackle: 1 });
+  M.walk = ground({ slot: 'pavers', scale: 1 / 2.5, tint: [1.15, 1.2, 1.3], tintDay: [2.1, 1.95, 1.75], puddle: .4, wetRough: .4, dark: .42, normal: .9, refl: .95 });
+  M.plaza = ground({ slot: 'plaza', scale: 1 / 1.8, rot: .3, tint: [.95, .98, 1.05], tintDay: [1.35, 1.27, 1.14], puddle: .4, wetRough: .42, dark: .45, normal: .8, refl: .95 });
+  M.path = ground({ slot: 'pavers', scale: 1 / 2.5, rot: .8, tint: [1.5, 1.15, .95], tintDay: [2.4, 1.85, 1.35], puddle: .36, wetRough: .55, dark: .6 });
+  M.grass = ground({ slot: 'grass', scale: 1 / 2, tint: [.22, .36, .22], tintDay: [.78, 1.12, .5], meadow: 1, wetRough: .85, dark: .7, normal: 1.2, refl: .06 });
   M.paint = ground({ slot: 'asphalt', scale: 1 / 3, tint: [.86, .86, .95], puddle: .435, wetRough: .5, dark: .66, normal: .8, paint: [.6, .6, .57] });
   M.paint.polygonOffset = true; M.paint.polygonOffsetFactor = -2; M.paint.polygonOffsetUnits = -2;
   // kerb stones, painted per vertex (grey / red-white / blue-white, as on Israeli streets)
   { const m = M.curb = new THREE.MeshStandardNodeMaterial(), T = TEX.concrete, u = uv(), n = nz(positionWorld.xz.add(positionWorld.y), .6);
     const joint = smoothstep(.0, .016, abs(fract(u.x).sub(.5)).sub(.5).negate()), wear = smoothstep(.32, .5, n.r.add(texture(T.r, u.mul(1.4)).b.mul(.25)));
     const conc = texture(T.c, u.mul(vec2(.8, 1.6))).rgb.mul(3.4), pc = attribute('paintc', 'vec4'), odd = step(.5, fract(u.x.mul(.5)));
-    const col = mix(conc, mix(pc.rgb, vec3(.7, .7, .67), odd), wear.mul(pc.a).mul(.92));
+    const col = mix(conc, mix(pc.rgb, vec3(.7, .7, .67), odd), wear.mul(pc.a).mul(.92)).mul(day.mul(.35).add(1));
     m.colorNode = vec4(col.mul(joint.mul(.7).add(.3)).mul(.62), 1); m.roughnessNode = float(.38); m.normalNode = normalMap(texture(T.n, u.mul(vec2(.8, 1.6))), vec2(.5)); m.emissiveNode = city(); }
   { const m = M.water = new THREE.MeshStandardNodeMaterial(), p = positionWorld.xz, w = nz(p.add(time.mul(.25)), .11).xy.sub(.5).add(nz(p.sub(time.mul(.18)), .31).zw.sub(.5).mul(.6)).mul(.16), N = normalize(vec3(w.x, 1, w.y)).toVar();
-    m.colorNode = vec4(.006, .012, .014, 1); m.roughnessNode = float(.06); m.normalNode = toView(N); m.emissiveNode = city().add(reflection(float(.07), N, 1.1)); }
+    m.colorNode = vec4(dn([.006, .012, .014], [.03, .075, .07]), 1); m.roughnessNode = float(.06); m.normalNode = toView(N); m.emissiveNode = city().add(reflection(float(.07), N, 1.1, 1)); }
   // ------------------------------------------------ facade
   const tint = vertexColor().rgb;
   { const m = M.plaster = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), T = TEX.plaster, u = uv(), P = positionWorld, h = P.x.add(P.z);
@@ -103,10 +107,10 @@ export function makeMaterials(lights, opts) {
     const streak = smoothstep(.52, .8, st.r).mul(smoothstep(.3, .62, bl.g)).toVar(), base = exp(P.y.sub(.15).max(0).mul(-1.5)).toVar();
     let c = texture(T.c, u.mul(.5)).rgb.div(vec3(.442, .403, .342)).mul(.8).mul(tint);
     c = c.mul(mix(.8, 1.06, bl.r)).mul(mix(vec3(1), vec3(.56, .52, .46), streak.mul(.75))).mul(mix(vec3(1), vec3(.45, .42, .38), base.mul(fine.r.mul(.6).add(.5))));
-    m.colorNode = vec4(c, 1); m.roughnessNode = clamp(texture(T.r, u.mul(.5)).g.mul(.86).sub(streak.mul(.22)).sub(base.mul(.35)), .2, 1); m.normalNode = normalMap(texture(T.n, u.mul(.5)), vec2(1.2)); m.emissiveNode = city({ spec: .8 }); }
+    m.colorNode = vec4(mix(c, mix(vec3(dot(c, vec3(.3, .6, .1))), c, 1.12).mul(1.12).max(0), day), 1); m.roughnessNode = clamp(texture(T.r, u.mul(.5)).g.mul(.86).sub(streak.mul(.22)).sub(base.mul(.35)), .2, 1); m.normalNode = normalMap(texture(T.n, u.mul(.5)), vec2(1.2)); m.emissiveNode = city({ spec: .8 }); }
   { const m = M.stone = new THREE.MeshStandardNodeMaterial(), T = TEX.stone, u = uv().mul(1 / 3);
     m.colorNode = vec4(texture(T.c, u).rgb.mul(tint).mul(mix(.75, 1.1, nz(vec2(positionWorld.x.add(positionWorld.z), positionWorld.y), .07).r)), 1); m.roughnessNode = texture(T.r, u).g.mul(.6); m.normalNode = normalMap(texture(T.n, u), vec2(1)); m.emissiveNode = city(); }
-  { const m = M.roof = new THREE.MeshStandardNodeMaterial(); const u = positionWorld.xz.mul(.3); m.colorNode = vec4(texture(TEX.concrete.c, u).rgb.mul(1.8), 1); m.roughnessNode = float(.5); m.emissiveNode = city(); }
+  { const m = M.roof = new THREE.MeshStandardNodeMaterial(); const u = positionWorld.xz.mul(.3); m.colorNode = vec4(texture(TEX.concrete.c, u).rgb.mul(1.8).mul(mix(vec3(1), vertexColor().rgb.mul(3.2), day)), 1); m.roughnessNode = float(.6); m.emissiveNode = city(); }
   { const m = M.trim = new THREE.MeshStandardNodeMaterial(); m.colorNode = vec4(tint, 1); m.roughnessNode = float(.42); m.metalnessNode = float(.25); m.emissiveNode = city(); m.side = THREE.DoubleSide; }
   { const m = M.shutter = new THREE.MeshStandardNodeMaterial(), u = uv(), v = u.y.div(.046), f = fract(v), prof = sin(f.mul(Math.PI)), far = smoothstep(14, 34, cameraPosition.sub(positionWorld).length());
     m.colorNode = vec4(tint.mul(mix(mix(.25, 1, smoothstep(.02, .22, f)), .86, far)).mul(mix(.78, 1.05, nz(vec2(positionWorld.x.add(positionWorld.z).mul(.5), positionWorld.y.mul(.2)), .5).r)), 1);
@@ -117,11 +121,11 @@ export function makeMaterials(lights, opts) {
     const m = M.far = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), P = positionWorld, h = P.x.add(P.z), st = nz(vec2(h.mul(.42), P.y.mul(.018)), 1), bl = nz(vec2(h, P.y), .055); m.colorNode = vec4(tint.mul(.78).mul(mix(.8, 1.06, bl.r)).mul(mix(vec3(1), vec3(.62, .58, .52), smoothstep(.52, .8, st.r).mul(smoothstep(.3, .62, bl.g)).mul(.75))), 1); m.roughnessNode = float(.8); m.emissiveNode = city({ spec: 0 }); }
   { // horizon silhouettes: walls and lit windows straight from the shader (uv in metres)
     const m = M.skyline = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), u = uv(), c = vec2(u.x.div(3.5), u.y.sub(.2).div(3.1)), id = floor(c), f = fract(c), r = hash(id.x.mul(17).add(id.y.mul(131)).add(777)), r2 = hash(id.x.mul(41).add(id.y.mul(23)).add(91)), w = smoothstep(.2, .23, f.x).mul(smoothstep(.8, .77, f.x)).mul(smoothstep(.34, .37, f.y)).mul(smoothstep(.82, .79, f.y)).mul(step(0, u.y)), on = step(.56, r).mul(w);
-    m.colorNode = vec4(tint.mul(mix(float(1), float(.12), w)), 1); m.roughnessNode = float(.9); m.emissiveNode = city({ spec: 0 }).add(mix(vec3(.62, .36, .15), vec3(.42, .5, .62), step(.86, r2)).mul(on).mul(r2.mul(.7).add(.35))); }
-  { const m = M.glowdisc = new THREE.MeshBasicNodeMaterial(); m.colorNode = vec4(tint, 1); }
+    m.colorNode = vec4(tint.mul(mix(float(1), float(1.38), day)).mul(mix(float(1), float(.12), w.mul(smoothstep(90, 170, cameraPosition.sub(positionWorld).length())))), 1); m.roughnessNode = float(.9); m.emissiveNode = city({ spec: 0 }).add(mix(vec3(.62, .36, .15), vec3(.42, .5, .62), step(.86, r2)).mul(on).mul(r2.mul(.7).add(.35)).mul(E.room.sub(.1).max(0).mul(1.11)).mul(smoothstep(90, 170, cameraPosition.sub(positionWorld).length()))).add(E.hor.mul(w).mul(.16).mul(smoothstep(90, 170, cameraPosition.sub(positionWorld).length()))); }
+  { const m = M.glowdisc = new THREE.MeshBasicNodeMaterial(); m.colorNode = vec4(tint.mul(E.sign), 1); }
   // glass with a ray-traced room behind each pane
   M.makeGlass = (atlas) => {
-    const m = M.glass = new THREE.MeshStandardNodeMaterial(); m.colorNode = vec4(.012, .014, .016, 1); m.roughnessNode = float(.07); m.metalnessNode = float(0); m.envMapIntensity = .4;
+    const m = M.glass = new THREE.MeshStandardNodeMaterial(); m.colorNode = vec4(.012, .014, .016, 1); m.roughnessNode = float(.07); m.metalnessNode = float(0); m.envMapIntensity = .75;
     const interior = Fn(() => {
       const room = attribute('room', 'vec4'), u = uv(), rw = room.x, rh = room.y, seed = room.z, kind = room.w;
       const N = normalWorld, T = vec3(N.z, 0, N.x.negate()), V = normalize(positionWorld.sub(cameraPosition));
@@ -144,24 +148,26 @@ export function makeMaterials(lights, opts) {
       const lit = alb.mul(at).mul(1.35).add(lampSpot).mul(col).mul(pow_).toVar();
       // curtains hang just behind the pane
       const cov = r2.mul(.62).mul(step(.28, r3)).mul(shop.oneMinus()), edge = min(u.x, rw.sub(u.x)).div(rw).mul(2), cur = step(edge, cov), pl = sin(u.x.mul(46).add(sin(u.x.mul(13)).mul(2))).mul(.2).add(.8);
-      lit.assign(mix(lit, col.mul(mix(vec3(.62, .5, .38), vec3(.7, .66, .6), r1)).mul(pl).mul(.3).mul(pow_), cur));
-      return lit.mul(step(.5, kind)).add(vec3(.004, .005, .007));
+      const cloth = mix(vec3(.62, .5, .38), vec3(.7, .66, .6), r1).mul(pl); lit.assign(mix(lit, col.mul(cloth).mul(.3).mul(pow_), cur));
+      return lit.mul(step(.5, kind)).mul(E.room).add(vec3(.004, .005, .007)).add(mix(alb.mul(at).mul(.1), cloth.mul(.42), cur).mul(E.skyUp).mul(.8));
     });
     const NV = max(dot(normalWorld, normalize(cameraPosition.sub(positionWorld))), 0), F = float(.04).add(float(.96).mul(pow(float(1).sub(NV), 5)));
     m.emissiveNode = interior().mul(F.oneMinus()).add(city({ spec: 1 })); return m;
   };
   // ------------------------------------------------ foliage, bark
-  const leafy = (light, k = 1) => {
+  const leafy = (light, { a = [.33, .58, .31], b = [.5, .74, .38], a2 = [.46, .64, .3], b2 = [.78, .92, .42], petal = null, sway: sw = 1, h0 = 1.2 } = {}) => {
     const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: .42 }), t = texture(TEX.leaf.c, uv()), n = texture(TEX.leaf.n, uv()).xyz.mul(2).sub(1), v = nz(positionWorld.xz.add(positionWorld.y.mul(.7)), .21);
-    m.colorNode = vec4(t.rgb.mul(mix(vec3(.33, .58, .31), vec3(.5, .74, .38), v.r)), t.a); m.roughnessNode = float(.34);
+    let c = t.rgb.mul(mix(dn(a, a2), dn(b, b2), v.r)); if (petal) { const g = dot(t.rgb, vec3(3.4)).add(.17), it = attribute('iA', 'vec4'), k = smoothstep(petal.at, petal.at + .12, nz(uv().mul(3).add(positionLocal.xz.mul(.9)), .7).g.add(v.g.mul(.4))); c = mix(c, (petal.own ? it.rgb : vec3(...petal.c)).mul(g).mul(day.mul(.75).add(.25)), k); }
+    m.colorNode = vec4(c, t.a); m.roughnessNode = day.mul(.4).add(.42);
     m.normalNode = toView(normalize(normalWorld.mul(faceDirection).add(vec3(n.x, n.y, n.x.mul(-.6)).mul(.55)))); m.emissiveNode = city(light); m.envMapIntensity = 0;
-    const sway = sin(time.mul(1.1).add(positionLocal.x.mul(1.3)).add(positionLocal.z)).mul(.018).add(sin(time.mul(2.7).add(positionLocal.y.mul(3)).add(positionLocal.x.mul(5))).mul(.008));
-    m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(1.2, 4, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; };
-  M.foliage = leafy({ wrap: .35, back: .3, spec: .008, cap: .8 }); { // clipped hedge: two layers of leaf sprays wrapped round a box, shaded by their own depth
-    const m = M.hedge = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), p = positionWorld, n = abs(normalWorld), u = n.y.greaterThan(.6).select(p.xz, n.x.greaterThan(n.z).select(p.zy, p.xy)), a = texture(TEX.leaf.c, u.mul(1.15)), b = texture(TEX.leaf.c, u.mul(1.7).add(vec2(.37, .61)).yx), v = nz(p.xz, .23).r; let c = mix(vec3(.016, .034, .014), b.rgb.mul(vec3(.42, .72, .36)), b.a); c = mix(c, a.rgb.mul(mix(vec3(.62, 1.15, .52), vec3(.95, 1.5, .7), v)), a.a.mul(.92));
+    const W = E.wind.mul(2).add(.2).mul(sw), sway = sin(time.mul(1.1).add(positionLocal.x.mul(1.3)).add(positionLocal.z)).mul(.018).add(sin(time.mul(2.7).add(positionLocal.y.mul(3)).add(positionLocal.x.mul(5))).mul(.008)).add(E.wind.mul(.012)).mul(W);
+    m.positionNode = positionLocal.add(vec3(sway, 0, sway.mul(.6)).mul(smoothstep(h0, h0 + 2.8, positionLocal.y))); m.alphaToCoverage = opts.msaa > 0; return m; }, LF = { wrap: .35, back: .3, spec: .008, cap: .8 };
+  M.leaves = { jacaranda: leafy(LF, { petal: { c: [.33, .22, .74], at: .58 } }), poinciana: leafy(LF, { petal: { c: [1.1, .13, .03], at: .55 } }), eucalyptus: leafy(LF, { a: [.4, .52, .4], b: [.55, .66, .5], a2: [.8, .82, .6], b2: [1.15, 1.08, .8], sway: 2.4, h0: 4 }), cypress: leafy(LF, { a: [.2, .36, .2], b: [.26, .44, .24], a2: [.26, .4, .2], b2: [.38, .52, .26], sway: .5 }), citrus: leafy(LF, { a2: [.4, .66, .2], b2: [.62, .86, .28], sway: .5 }), bloom: leafy(LF, { petal: { own: 1, at: .3 }, sway: .7, h0: .6 }) };
+  M.foliage = leafy(LF); { // clipped hedge: two layers of leaf sprays wrapped round a box, shaded by their own depth
+    const m = M.hedge = new THREE.MeshStandardNodeMaterial({ envMapIntensity: 0 }), p = positionWorld, n = abs(normalWorld), u = n.y.greaterThan(.6).select(p.xz, n.x.greaterThan(n.z).select(p.zy, p.xy)), a = texture(TEX.leaf.c, u.mul(1.15)), b = texture(TEX.leaf.c, u.mul(1.7).add(vec2(.37, .61)).yx), v = nz(p.xz, .23).r; let c = mix(vec3(.016, .034, .014), b.rgb.mul(dn([.42, .72, .36], [.8, 1.35, .45])), b.a); c = mix(c, a.rgb.mul(mix(vec3(.62, 1.15, .52), vec3(.95, 1.5, .7), v)).mul(day.mul(.7).add(1)), a.a.mul(.92)); c = c.add(vec3(.02, .034, .01).mul(day));
     m.colorNode = vec4(c, 1); m.roughnessNode = float(.8); const N = texture(TEX.leaf.n, u.mul(1.15)).xyz.mul(2).sub(1).mul(a.a); m.normalNode = toView(normalize(normalWorld.add(vec3(N.x, N.y, N.x.negate()).mul(.7)))); m.emissiveNode = city({ wrap: .7, spec: .02 }); }
   { const m = M.bark = new THREE.MeshStandardNodeMaterial(), T = TEX.bark, u = positionLocal.xzy; const p = positionLocal;
-    const s = vec2(p.x.add(p.z).mul(1.6), p.y.mul(.55)); m.colorNode = vec4(texture(T.c, s).rgb.mul(vec3(.72, .86, 1.05)).mul(mix(.45, .95, nz(positionWorld.xz.add(positionWorld.y), .6).r)), 1); m.roughnessNode = float(.62); const bn = texture(T.n, s).xy.mul(2).sub(1), bw = normalWorld; m.normalNode = toView(normalize(bw.add(normalize(vec3(bw.z, .001, bw.x.negate())).mul(bn.x)).add(vec3(0, bn.y, 0)))); m.emissiveNode = city(); }
+    const s = vec2(p.x.add(p.z).mul(1.6), p.y.mul(.55)); m.colorNode = vec4(texture(T.c, s).rgb.mul(dn([.72, .86, 1.05], [1.5, 1.45, 1.35])).mul(mix(.45, .95, nz(positionWorld.xz.add(positionWorld.y), .6).r)), 1); m.roughnessNode = float(.62); const bn = texture(T.n, s).xy.mul(2).sub(1), bw = normalWorld; m.normalNode = toView(normalize(bw.add(normalize(vec3(bw.z, .001, bw.x.negate())).mul(bn.x)).add(vec3(0, bn.y, 0)))); m.emissiveNode = city(); }
   // ------------------------------------------------ hard-surface props and vehicles
   M.solid = ({ color = [.5, .5, .5], rough = .5, metal = 0, coat = 0, emissive = null, env = 1, beads = 0, grain = 0, double = false, tex = null }) => {
     const m = coat ? new THREE.MeshPhysicalNodeMaterial({ clearcoat: 1, clearcoatRoughness: .06 }) : new THREE.MeshStandardNodeMaterial();
@@ -174,10 +180,10 @@ export function makeMaterials(lights, opts) {
       const an = abs(normalLocal), pl = positionLocal, b = an.y.greaterThan(.6).select(cellN(pl.xz), an.x.greaterThan(.6).select(cellN(pl.zy), cellN(pl.xy))), dist = smoothstep(9, 3, cameraPosition.sub(positionWorld).length());
       m.normalNode = toView(normalize(normalWorld.add(an.y.greaterThan(.6).select(vec3(b.x, 0, b.y), an.x.greaterThan(.6).select(vec3(0, b.y, b.x), vec3(b.x, b.y, 0))).mul(dist).mul(.2))));
     }
-    const e = city({ spec: coat ? 1.4 : 1 }); m.emissiveNode = emissive ? e.add(uniform(new THREE.Color(...emissive))) : e; if (double) m.side = THREE.DoubleSide; return m;
+    const e = city({ spec: coat ? 1.4 : 1, sky: .3 }); m.emissiveNode = emissive ? e.add(uniform(new THREE.Color(...emissive)).mul(E.lamp.mul(.9).add(.1))) : e; if (double) m.side = THREE.DoubleSide; return m;
   };
-  M.blob = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); { const q = uv().sub(.5).mul(2), k = smoothstep(1, .35, abs(q.x)).mul(smoothstep(1, .55, abs(q.y))); M.blob.colorNode = vec4(0, 0, 0, k.mul(.86)); }
-  M.decal = (tex, { rough = .4, glow = .0, alpha = false, dim = 1 } = {}) => { const m = new THREE.MeshStandardNodeMaterial(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const t = texture(tex, uv()); m.colorNode = alpha ? t : vec4(t.rgb.mul(dim), 1); m.roughnessNode = float(rough); m.emissiveNode = city().add(t.rgb.mul(glow)); if (alpha) { m.transparent = true; } m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1; return m; };
+  M.blob = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); { const q = uv().sub(.5).mul(2), k = smoothstep(1, .35, abs(q.x)).mul(smoothstep(1, .55, abs(q.y))); M.blob.colorNode = vec4(0, 0, 0, k.mul(mix(float(.86), float(.5), E.day))); }
+  M.decal = (tex, { rough = .4, glow = .0, alpha = false, dim = 1 } = {}) => { const m = new THREE.MeshStandardNodeMaterial(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const t = texture(tex, uv()); m.colorNode = alpha ? t : vec4(t.rgb.mul(dim), 1); m.roughnessNode = float(rough); m.emissiveNode = city().add(t.rgb.mul(glow).mul(E.sign)); if (alpha) { m.transparent = true; } m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1; return m; };
   for (const k of ['stone', 'roof', 'bark', 'curb', 'water', 'shutter']) M[k].envMapIntensity = 0; for (const k of ['trim', 'roll']) M[k].envMapIntensity = .12;
   /** three only honours envMapIntensity for an explicit envMap, so bind it per material; matte surfaces get none (cheaper too) */
   M.bindEnv = (root, env) => root.traverse(o => { for (const m of [o.material].flat()) if (m?.isMeshStandardMaterial && !m.envMap && m.envMapIntensity > 0) { m.envMap = env; m.needsUpdate = true; } });

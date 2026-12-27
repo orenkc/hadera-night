@@ -11,4 +11,6 @@ export const VIEWS = {   // rider pose [x, z, heading, speed, steer] + optional 
   yekutiel: { n: 'yekutiel', r: [1096.3, 917.6, 0.617, 9, 0] },
   europe: { n: 'europe', r: [1615.8, 710.6, -2.433, 9, 0] },
   aviv: { n: 'aviv', r: [1212.6, 57.4, -0.522, 9, 0] },
+  // what stands on the horizon
+  coast: { r: [1212.6, 57.4, .8, 0, 0], c: { p: [1000, 46, -100], l: [900, 47.5, -180], fov: 30 } }, inland: { r: [1980, 60, -1.5, 0, 0], c: { p: [1900, 14, 60], l: [2000, 13, 62], fov: 60 } }, sunset: { r: [-206.6, 52.8, 1.24, 6, 0] }, roofs: { r: [1615, 710, 0, 0, 0], c: { p: [1560, 34, 780], l: [1660, 8, 640], fov: 58 } },
 };

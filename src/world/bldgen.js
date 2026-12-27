@@ -5,6 +5,7 @@ import Earcut from 'three/src/extras/lib/earcut.js';
 import { Geo, rng, hashStr } from './geo.js';
 const lin = h => { if (h[0] !== '#') h = '#888888'; return [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); }, mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const WALLS = ['#f1ede3', '#ece4d2', '#e6e2da', '#efe3c6', '#e3d6c2', '#dfe0dc', '#e9d9c8'].map(lin);
+const PASTEL = ['#f2dfc4', '#f3e6c2', '#efd6c4', '#f3ead8', '#dbe5e8', '#e0e5d2', '#edcdb6', '#f4efe2', '#ecd8cc'].map(lin);
 const TRIM = ['#2a2623', '#4a4d50', '#d9d6cf', '#3a2b20'].map(lin), SHUT = ['#d8d2c4', '#bfb8a8', '#8f8a80', '#c9c4ba', '#6d5a48'].map(lin);
 export const CHUNK = 130, key = b => { let x = 0, z = 0; for (let i = 0; i < b.p.length; i += 2) { x += b.p[i]; z += b.p[i + 1]; } return `${Math.floor(x / b.p.length * 2 / CHUNK)},${Math.floor(z / b.p.length * 2 / CHUNK)}`; };
 
@@ -30,7 +31,7 @@ export function generate(buildings, roadsNear, shopNames, hi) {
     let A = 0; for (let i = 0; i < pts.length; i++) { const [x, z] = pts[i], [X, Z] = pts[(i + 1) % pts.length]; A += x * Z - X * z; } if (A < 0) pts.reverse();   // outward normal = (dz,-dx)
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length, G = chunk(key(b));
     const F = b.f, tower = F >= 12, fh = tower ? 3.4 : 3.1, y0 = .14, gh = b.s ? 4.1 : F <= 2 ? 3.1 : 3.5, H = y0 + gh + (F - 1) * fh;
-    const wall = R.pick(tower ? WALLS.slice(0, 3) : WALLS), trim = R.pick(TRIM), shut = R.pick(SHUT), balc = tower ? 'solid' : R.pick(['solid', 'solid', 'rail', 'mixed']), eyebrow = R() < .7, br = R.pick([.75, .75, .5]), litP = b.l === 2 ? .36 : .5, back = b.l === 2;
+    const w0 = R.pick(tower ? WALLS.slice(0, 3) : WALLS), hv = hashStr(b.id + 'w') % 100, wall = F <= 3 && !b.s ? hv < 62 ? PASTEL[hv % PASTEL.length] : w0 : hv < 16 && !tower ? PASTEL[hv % 4] : w0, trim = R.pick(TRIM), shut = R.pick(SHUT), balc = tower ? 'solid' : R.pick(['solid', 'solid', 'rail', 'mixed']), eyebrow = R() < .7, br = R.pick([.75, .75, .5]), litP = b.l === 2 ? .36 : .5, back = b.l === 2;
     const parC = R() < .3 ? mul(wall, .86) : wall;
     // edges, plus which one faces the street
     const E = pts.map((p, i) => { const q = pts[(i + 1) % pts.length], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz), t = [dx / L, dz / L], n = [t[1], -t[0]], mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2; return { p, L, t, n, street: roadsNear ? (b.es[i] = L > 5 ? Math.round(roadsNear(mx, mz, n) * 1e3) / 1e3 : 0) : b.es[i] }; });

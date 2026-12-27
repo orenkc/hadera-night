@@ -1,0 +1,15 @@
+// Falling rain and the splashes it makes. All motion is in the vertex stage: the processor does nothing per drop.
+import * as THREE from 'three/webgpu';
+import { attribute, uv, vec2, vec3, vec4, float, uniform, mod, normalize, cross, positionGeometry, cameraPosition, abs, sin, fract, floor, hash, step } from 'three/tsl';
+import { smoothstep } from './ss.js';
+import { ENV as E } from './env.js';
+import { LAYER_NOREFLECT } from './materials.js';
+export function makeRain(scene, n) {
+  const seeds = k => { const a = new Float32Array(k * 4); for (let i = 0; i < a.length; i++) a[i] = Math.random(); return new THREE.InstancedBufferAttribute(a, 4); }, clk = uniform(0), light = E.skyUp.mul(.85).add(E.sunCol.mul(.05)).add(vec3(.05, .043, .036).mul(E.lamp)), out = [];
+  const make = (k, mat, sz, order) => { const p = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.setIndex(p.index); g.setAttribute('position', p.attributes.position); g.setAttribute('uv', p.attributes.uv); g.setAttribute('seed', seeds(k)); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.layers.set(LAYER_NOREFLECT); m.renderOrder = order; m.visible = false; scene.add(m); out.push([m, k]); return m; };
+  { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }), s = attribute('seed', 'vec4'), B = vec3(26, 15, 26), v = vec3(E.wind.mul(2.6), s.w.mul(2.5).add(8.5).negate(), E.wind.mul(1.1)), p = mod(s.xyz.mul(B).add(v.mul(clk)).sub(cameraPosition), B).sub(B.mul(.5)).add(cameraPosition).toVar(), dir = normalize(v), side = normalize(cross(dir, cameraPosition.sub(p))), L = s.w.mul(.3).add(.42), dist = p.sub(cameraPosition).length();
+    m.positionNode = p.add(side.mul(positionGeometry.x.mul(dist.mul(.0011).add(.007)))).add(dir.mul(positionGeometry.y.mul(L))); m.colorNode = vec4(light, smoothstep(.5, .1, abs(uv().x.sub(.5))).mul(smoothstep(0, .3, uv().y)).mul(smoothstep(1, .6, uv().y)).mul(smoothstep(.6, 2.2, dist)).mul(.5)); make(n, m, 1, 7); }
+  { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }), s = attribute('seed', 'vec4'), ph = clk.mul(s.w.mul(1.2).add(2.6)).add(s.z.mul(9)), id = floor(ph), f = fract(ph), B = vec2(22, 22), r = vec2(hash(id.add(s.x.mul(917))), hash(id.mul(3).add(s.y.mul(613)))), q = mod(r.mul(B).sub(cameraPosition.xz), B).sub(B.mul(.5)).add(cameraPosition.xz), c = normalize(vec3(cameraPosition.z.sub(q.y), 0, q.x.sub(cameraPosition.x))), sz = f.mul(.05).add(.015);
+    m.positionNode = vec3(q.x, .165, q.y).add(c.mul(positionGeometry.x.mul(sz).mul(1.7))).add(vec3(0, positionGeometry.y.add(.5).mul(sz.mul(1.3)), 0)); const u = uv().sub(vec2(.5, 0)).mul(vec2(2, 1)); m.colorNode = vec4(light.mul(1.15), smoothstep(.25, .0, abs(u.length().sub(f.mul(.6).add(.25)))).mul(f.oneMinus()).mul(.2)); make(Math.round(n * .3), m, 1, 6); }
+  return { update(dt, k, under = false) { clk.value = (clk.value + dt) % 4096; for (const [m, N] of out) { m.geometry.instanceCount = Math.round(N * Math.min(1, k * 1.1)); m.visible = k > .02 && !under; } } };
+}

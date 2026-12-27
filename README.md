@@ -1,10 +1,10 @@
-# ינשוף: משמרת לילה בחדרה
+# ינשוף: משלוחים בחדרה, ביום ובלילה
 
 A night-shift delivery rider on a scooter in Hadera, Israel. Three.js, WebGPU with an automatic WebGL 2 fallback, Hebrew RTL interface, for phones and computers.
 
 The map covers Eco Park and all of Beit Eliezer: 3.8 square kilometres, 58 km of streets, 2,461 buildings. Choose on the start screen which neighbourhood the shift starts in.
 
-One shift is ten real minutes, 01:00 to 05:00 on the clock. Take an order, collect it, deliver it, type the door code, get paid. The shift ends with a payslip.
+One shift is ten real minutes. Choose a whole day and night, right now, morning, sunset or night. Take an order, collect it, deliver it, type the door code, get paid. The shift ends with a payslip.
 
 - **Late:** the payout drains every second after the deadline, and after 75 seconds the customer cancels.
 - **Food:** crashes, kerbs, slides, hard turns and hard braking spoil it. Its condition sets the tip.
@@ -12,6 +12,13 @@ One shift is ten real minutes, 01:00 to 05:00 on the clock. Take an order, colle
 - **Near miss:** passing a moving car with less than about a metre to spare pays a bonus that grows with a streak.
 - **Police:** running a red light, passing a speed camera or patrol car above 58 km/h (the limit is 50), and riding on pavements all cost money. Cameras are marked on the minimap.
 - **Other fines:** hitting cars or people, falling, cancelled orders.
+
+## Day, night and weather
+
+- **Sun:** follows the real sky over Hadera for today's date, so sunrise, sunset and shadow angles are right. Lamps and windows come on at dusk.
+- **Weather:** clear, clouds, drizzle, rain, thunderstorm, fog and sharav (desert dust). It changes by itself, or pick one under "מקשים ואיכות". **T** steps through them.
+- **Roads:** rain soaks them within half a minute, the sun dries them slowly. Wet roads mirror the city and grip less, and customers tip more in the rain.
+- **"עכשיו בחדרה":** the present time and the actual forecast from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Only this option makes a network request, and it carries nothing but the town's coordinates. Without a connection the weather is invented and the game says so.
 
 The city runs on its own: 24 cars, taxis and patrol cars, three buses that serve the stops, 56 pedestrians (fewer of each on phones) who wait for green, and signals in the Israeli order (blinking green, yellow, red, red with yellow).
 
@@ -67,6 +74,8 @@ There is gamepad support (triggers, stick, A to accept or enter the code), not y
 
 - **Real (OpenStreetMap, through Overture Maps):** street centrelines and names, one-way directions, bus stops, the park, building footprints, paths and pond, for Eco Park, the streets around it and Beit Eliezer. Two of the signal sites are real.
 - **Assumed:** OSM lists a floor count for only 34 of the 2,461 buildings. The rest are estimated from the footprint and seeded by building id, so heights in Beit Eliezer are mostly guesses, and so are its tiled roofs.
+- **Horizon:** the four tall chimneys of the Orot Rabin power station stand in their true direction and roughly their true height (250 to 300 m). Their spacing is an estimate, and so are the hills.
+- **Planting:** invented. Each street has one main kind of tree, sometimes after its name. Palms, eucalyptus, cypress and citrus are typical of the area, but not surveyed. Jacarandas flower all year here.
 - **Invented:** the other signalled crossings, speed cameras, bus routes, house numbers, customers, traffic, façades, balconies, shops, signs, the delivery brand, parked cars, lamp and tree positions, kerb lines and road widths. Nothing was traced from Street View or Google imagery.
 
 ## Credits
@@ -80,6 +89,7 @@ There is gamepad support (triggers, stick, A to accept or enter the code), not y
 
 - `src/render/lights.js`: every lamp and signs in a 2D grid, shaded per pixel; the nearest lamps swap to real shadow-casting lights.
 - `src/render/materials.js`: wet ground with puddles and roughness-stretched planar reflections, interior-mapped windows, rain beads.
+- `src/render/env.js`, `daylight.js`, `sky.js`, `rain.js`: one set of sun, sky and weather numbers read by every material, the travelling sun shadow, the drawn sky and the rain. `src/game/weather.js`: sun position and weather, testable without a browser.
 - `src/render/post.js`: closed-form light haze, fog, bloom, AgX grade.
 - `src/world`: façades from footprints, kerbs, extruded and tube-bent Hebrew signs.
 - `src/game/ride.js`: scooter dynamics (lean with inertia, tyre slip, kerbs, falls). `traffic.js`: cars on the street graph and near misses. `shift.js`: orders and money. `texts.js`: everything people text you. `sound.js`: all audio, synthesised.
@@ -104,4 +114,5 @@ Plays a full delivery in Chromium with real key presses, reading the code off th
 - `ride.mjs`: controls and collisions. `shots.mjs`: fixed views.
 - `feel.mjs`, `traffic.mjs`, `city.mjs`, `law.mjs`: physics, traffic, city life and every police rule in plain Node.
 - `smooth.mjs`, `heavy.mjs`, `cost.mjs`: frame-time spikes and geometry budgets. `cine.mjs`, `record.mjs`: film mode and the recorded file. `ui.mjs`: window sizes. `life.mjs`, `tour.mjs`: photographs.
+- `sky.mjs`: sunrise times, weather rules, the forecast and a full day in one shift.
 - `phone.mjs`: the phone version on an emulated device, driven by real multi-touch, for example `node tools/test/phone.mjs shots/tmp "iPhone 14 landscape"`.

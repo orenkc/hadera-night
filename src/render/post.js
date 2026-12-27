@@ -1,7 +1,8 @@
 // Post chain: analytic light haze + fog -> bloom -> grade. No history buffers, so nothing ghosts at speed.
 import * as THREE from 'three/webgpu';
 import { smoothstep } from './ss.js';
-import { pass, Fn, vec2, vec3, vec4, float, uniform, uniformArray, screenUV, screenCoordinate, Loop, max, min, dot, normalize, mix, exp, clamp, getViewPosition, atan, cameraProjectionMatrixInverse, interleavedGradientNoise, luminance, renderOutput, length, int, time, fract, sin, convertToTexture } from 'three/tsl';
+import { ENV as E } from './env.js';
+import { pass, Fn, vec2, vec3, vec4, float, uniform, uniformArray, screenUV, screenCoordinate, Loop, max, min, dot, normalize, mix, exp, clamp, If, getViewPosition, atan, cameraProjectionMatrixInverse, interleavedGradientNoise, luminance, renderOutput, length, int, time, fract, sin, convertToTexture } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
 export function buildPost(renderer, scene, camera, lights, opts) {
@@ -23,18 +24,18 @@ export function buildPost(renderer, scene, camera, lights, opts) {
     const y0 = U.camPos.y, k = float(.035), dy = dir.y;
     const od = U.fog.mul(T).mul(exp(max(y0, 0).mul(k).negate())).mul(max(float(1).sub(exp(dy.mul(T).mul(k).negate())).div(dy.mul(T).mul(k).add(1e-4)), 0).min(3));
     const f = float(1).sub(exp(od.negate())), glow = smoothstep(.55, -.05, dy);
-    c.assign(mix(c, mix(U.fogHigh, U.fogLow, glow.mul(glow)), f));
+    const air = mix(E.zen, E.hor, exp(max(dy, 0).mul(-4.6))).add(E.glow.mul(max(dot(dir, E.sunDir), 0).pow(6)).mul(.5)); c.assign(mix(c, mix(U.fogHigh, U.fogLow, glow.mul(glow)).mul(E.night).add(air), f));
     // closed-form in-scatter of an isotropic point light through constant-density haze
     const s = vec3(0).toVar();
-    Loop({ start: int(0), end: U.n, type: 'int' }, ({ i }) => {
+    If(E.lamp.greaterThan(.004), () => { Loop({ start: int(0), end: U.n, type: 'int' }, ({ i }) => {
       const p = U.P.element(i), q = U.C.element(i), a = U.D.element(i);
       const o = p.xyz.sub(U.camPos).toVar(), t0 = dot(o, dir).toVar(), h = max(dot(o, o).sub(t0.mul(t0)), 0).add(p.w).sqrt().toVar();
       const I = atan(T.sub(t0).div(h)).add(atan(t0.div(h))).div(h);
       const cp = dir.mul(clamp(t0, 0, T)).sub(o), cl = length(cp).add(.001), ca = dot(cp.div(cl), a.xyz);
       const cone = mix(float(1), smoothstep(-.35, .75, ca).mul(1.15).add(.1), a.w);
       s.addAssign(q.rgb.mul(I).mul(cone).mul(exp(cl.mul(-.045))));
-    });
-    c.addAssign(s.mul(U.haze));
+    }); });
+    c.addAssign(s.mul(U.haze).mul(E.lamp));
     // the scooter's own beam, short march with dithering
     const j = interleavedGradientNoise(screenCoordinate.xy), b = float(0).toVar(), n = opts.beam || 9;
     const tEnd = min(T, 34);
@@ -42,7 +43,7 @@ export function buildPost(renderer, scene, camera, lights, opts) {
       const t = float(i).add(j).div(n), tt = t.mul(t).mul(tEnd), P = U.camPos.add(dir.mul(tt)), L = P.sub(U.hlP), l = length(L).add(.05), cs = dot(L.div(l), U.hlD);
       b.addAssign(smoothstep(.9, .985, cs).div(l.mul(l).mul(.3).add(1)).mul(t.mul(2)).mul(tEnd).div(n));
     });
-    c.addAssign(U.hlC.mul(b).mul(U.haze).mul(5));
+    c.addAssign(U.hlC.mul(b).mul(U.haze).mul(5).mul(E.lamp.mul(.95).add(.05)));
     return vec4(max(c, vec3(0)), 1);
   })();
 
@@ -50,15 +51,15 @@ export function buildPost(renderer, scene, camera, lights, opts) {
   const bl = bloom(hdr, .4, .7, 1.25);
   const final = Fn(() => {
     const q = screenUV.sub(.5), v = hdr.rgb.add(bl.rgb).toVar();
-    v.mulAssign(float(1).sub(dot(q, q).mul(.95)).max(0));                    // lens falloff
+    v.mulAssign(float(1).sub(dot(q, q).mul(E.day.mul(-.6).add(.95))).max(0));                    // lens falloff
     v.mulAssign(U.exposure).mulAssign(U.fade);
     const l = luminance(v);
-    v.assign(mix(vec3(l), v, 1.1));                                           // gentle saturation lift
-    v.assign(v.mul(mix(vec3(.86, .98, 1.16), vec3(1.0, 1., .99), smoothstep(.0, .5, l))));   // cool shadows, warm lights
+    v.assign(mix(vec3(l), v, E.day.mul(.2).add(1.1)).max(0));                                           // gentle saturation lift
+    v.assign(v.mul(mix(mix(vec3(.86, .98, 1.16), vec3(.97, 1, 1.05), E.day), vec3(1.0, 1., .99), smoothstep(.0, .5, l))));   // cool shadows, warm lights
     const t = renderOutput(vec4(v, 1), THREE.AgXToneMapping, THREE.SRGBColorSpace).rgb.toVar();
     t.assign(clamp(t.sub(.5).mul(1.16).add(.49), 0, 1));                      // contrast that AgX leaves out
     const g = fract(sin(dot(screenCoordinate.xy.add(fract(time).mul(61)), vec2(12.9898, 78.233))).mul(43758.5453)).sub(.5);
-    return vec4(t.add(g.mul(.022).mul(float(1).sub(t.g.mul(.7)))), 1);
+    return vec4(t.add(g.mul(E.day.mul(-.012).add(.022)).mul(float(1).sub(t.g.mul(.7)))), 1);
   })();
   pipe.outputColorTransform = false; pipe.outputNode = final;
 

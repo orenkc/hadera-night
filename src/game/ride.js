@@ -12,7 +12,7 @@ export class Ride {
   step(dt, inp) { if (!(dt > 0)) { this.apply(0); return; } const n = Math.max(1, Math.ceil(dt * 120 - 1e-6)); for (let i = 0; i < n; i++) this._step(dt / n, inp); this.apply(dt); }
   _step(dt, inp) {
     let { gas = 0, brake = 0, steer = 0, hold = 0 } = inp; const down = this.fall > 0; if (down) { gas = brake = steer = hold = 0; this.fall = Math.max(0, this.fall - dt); }
-    const v0 = this.v, av = Math.abs(v0), wet = this.wet = av > .5 ? this.puddle(this.x, this.z) : this.wet, m = this.mask.at(this.x, this.z), mu = this.mu = (m === 2 ? .76 : m === 1 ? .7 : .6) - wet * .3, grip = mu * G;
+    const v0 = this.v, av = Math.abs(v0), wet = this.wet = av > .5 ? this.puddle(this.x, this.z) : this.wet, m = this.mask.at(this.x, this.z), mu = this.mu = (m === 2 ? .76 : m === 1 ? .7 : .6) - wet * .3 + (1 - (this.damp ?? 1)) * .1 - (this.rain || 0) * .05, grip = mu * G;
     // ---- drive and brakes: CVT, about 8 kW against 215 kg with rider and box
     this.thr += (gas - this.thr) * Math.min(1, dt * (gas > this.thr ? 4.5 : 12)); let a = 0; const rear = hold && v0 > 2.2;
     if (v0 > -.05) { a = this.thr * Math.min(4.7, 40 / Math.max(av, 1)) * Math.min(1, .4 + av / 2.4); if (v0 > .05) a -= .35 + .0048 * av * av + (gas ? 0 : .85); if (brake) a -= v0 > .15 ? Math.min(6.1, grip * .84) * brake : 1.5 * brake; if (hold && v0 > 0) a -= v0 > 2.2 ? 2.9 : 5; }

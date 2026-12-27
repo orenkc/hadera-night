@@ -2,6 +2,7 @@
 // (diffuse + GGX) straight from data textures, so the same code runs on WebGPU and on the WebGL2 fallback.
 import * as THREE from 'three/webgpu';
 import { smoothstep } from './ss.js';
+import { ENV as E } from './env.js';
 import { Fn, vec2, vec3, vec4, float, int, ivec2, Loop, If, Break, textureLoad, texture, positionWorld, cameraPosition, normalWorld, diffuseColor, roughness, metalness, uniform, mix, max, min, dot, normalize, exp, clamp } from 'three/tsl';
 
 const CELL = 6, COLS = 1024;
@@ -45,7 +46,7 @@ export class CityLights {
     if (dirty) this.lightTex.needsUpdate = true;
   }
   /** emissive term to add on any standard material. wrap softens foliage; spec scales highlights */
-  node({ wrap = 0, spec = 1, ao = 1, back = 0, cap = 0 } = {}) {
+  node({ wrap = 0, spec = 1, ao = 1, back = 0, cap = 0, sky = 1 } = {}) {
     const { x0, z0, nx, nz, per: PER } = this;
     return Fn(() => {
       const P = positionWorld, N = normalize(normalWorld), V = normalize(cameraPosition.sub(P));
@@ -53,7 +54,7 @@ export class CityLights {
       const rel = P.xz.sub(vec2(x0, z0)).div(CELL).toVar();
       const cell = ivec2(clamp(rel, vec2(0), vec2(nx - 1, nz - 1))).toVar();
       const sum = vec3(0).toVar(), nv = max(dot(N, V), 1e-3).toVar(), r = max(roughness, .06).toVar();
-      Loop({ start: int(0), end: int(PER), type: 'int' }, ({ i }) => {
+      If(E.lamp.greaterThan(.004), () => { Loop({ start: int(0), end: int(PER), type: 'int' }, ({ i }) => {
         const id = textureLoad(this.gridTex, ivec2(cell.x, cell.y.mul(PER).add(i))).r.toVar();
         If(id.lessThan(0), () => { Break(); });
         {
@@ -61,7 +62,7 @@ export class CityLights {
           const D = a.xyz.sub(P), d2 = dot(D, D).toVar(), d = d2.sqrt().toVar(), L = D.div(d).toVar();
           const fall = clamp(float(1).sub(d.div(a.w).pow(4)), 0, 1).pow(2).div(d2.add(b.w.mul(b.w)).add(.05));
           const ca = dot(L.negate(), c.xyz), cone = mix(float(1), smoothstep(.16, .74, ca).mul(.975).add(.025), c.w.equal(1).select(1, 0));
-          const E = b.rgb.mul(fall).mul(cone).toVar(); if (cap) E.divAssign(max(E.x, max(E.y, E.z)).div(cap).max(1)); const nl0 = dot(N, L), nl = max(nl0, 0).toVar();
+          const I = b.rgb.mul(fall).mul(cone).toVar(); if (cap) I.divAssign(max(I.x, max(I.y, I.z)).div(cap).max(1)); const nl0 = dot(N, L), nl = max(nl0, 0).toVar();
           const dif = wrap ? clamp(nl0.add(wrap).div(1 + wrap), 0, 1).add(back ? clamp(nl0.negate(), 0, 1).mul(back) : 0) : nl;
           const out = alb.mul(dif).mul(1 / Math.PI).toVar();
           if (spec) {
@@ -71,14 +72,17 @@ export class CityLights {
             const F = F0.add(vec3(1).sub(F0).mul(float(1).sub(max(dot(V, Hh), 0)).pow(5)));
             out.addAssign(F.mul(min(Dg.mul(G), 24)).mul(nl).mul(spec));
           }
-          sum.addAssign(out.mul(E));
+          sum.addAssign(out.mul(I));
         }
-      });
+      }); });
       // one-bounce glow: blurred local light energy, fading with height
       const am = texture(this.ambTex, P.xz.sub(vec2(x0, z0)).div(vec2(nx * CELL, nz * CELL))).rgb;
       const hf = exp(P.y.max(0).mul(-.1)).mul(N.y.mul(-.22).add(.78));
-      sum.addAssign(am.mul(alb).mul(hf).mul(this.ambient));
-      sum.addAssign(alb.mul(vec3(.0105, .014, .0235)).mul(N.y.mul(.4).add(.6)));      // overcast night sky
+      sum.addAssign(am.mul(alb).mul(hf).mul(this.ambient)); sum.mulAssign(E.lamp);
+      sum.addAssign(alb.mul(vec3(.0105, .014, .0235)).mul(N.y.mul(.4).add(.6)).mul(E.night));      // night sky
+      // daylight: blue from above, warm bounce from below, a little darker where walls meet the ground. The sun itself is a real light with shadows
+      if (sky) sum.addAssign(alb.mul(mix(E.skyDn, E.skyUp, N.y.mul(.5).add(.5))).mul(mix(float(1), mix(float(.62), float(1), smoothstep(0, 4.5, P.y)), smoothstep(.75, .2, N.y))).mul(sky));
+      if (back) sum.addAssign(alb.mul(E.sunCol).mul(clamp(dot(N, E.sunDir).negate(), 0, 1).mul(.5).add(.07)).mul(vec3(.9, 1.15, .35)).mul(.32));      // sun through leaves
       return sum.mul(ao);
     })();
   }

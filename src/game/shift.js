@@ -1,16 +1,16 @@
 // One night shift: offers, pickup, drop-off, door codes, money. No DOM and no rendering, so it runs in node too.
 import { CUSTOMERS, MENU, SHOP_WAIT, DISPATCH, DOORS, AGAIN, VERDICT, LATE_DONE } from './texts.js';
-export const SHIFT = 600, CLOCK0 = 60, CLOCK1 = 300, REACH = 3.4;     // ten real minutes = 01:00-05:00
+export const SHIFT = 600, REACH = 3.4;     // ten real minutes
 const r1 = v => Math.round(v * 10) / 10, cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Shift {
-  constructor(places, roads, emit, rnd = Math.random) { Object.assign(this, { places, roads, emit, rnd }); this.reset(); }
+  constructor(places, roads, emit, rnd = Math.random) { Object.assign(this, { places, roads, emit, rnd }); this.from = 60; this.span = 240; this.reset(); }
   reset() { this.t = SHIFT; this.o = null; this.next = 5; this.base = this.tips = this.bonus = this.late = 0; this.fines = []; this.log = []; this.combo = 0; this.comboT = 0; this.best = 0; this.nears = 0; this.over = false; this.on = false; this.cust = this.shuffle(CUSTOMERS); this.lastDoor = null; this.hitCool = 0; this.q = []; this.n = 0; this.told = false; }
   shuffle(a) { a = [...a]; for (let i = a.length; i-- > 1;) { const j = this.rnd() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
   pick(a) { return a[this.rnd() * a.length | 0]; }
   get fined() { return this.fines.reduce((s, f) => s + f.v, 0); } get money() { return r1(this.base + this.tips + this.bonus - this.fined); }
-  get clock() { return CLOCK0 + (SHIFT - Math.max(0, this.t)) / SHIFT * (CLOCK1 - CLOCK0); }
+  get clock() { return this.from + (SHIFT - Math.max(0, this.t)) / SHIFT * this.span; }
   after(s, f) { this.q.push([s, f]); }
-  start() { this.reset(); this.lastCall = false; this.on = true; this.after(1.5, () => this.emit('msg', { from: 'סידור ינשוף', text: DISPATCH.start, sys: 1 })); }
+  start() { this.reset(); this.lastCall = false; this.on = true; this.after(1.5, () => this.emit('msg', { from: 'סידור ינשוף', text: DISPATCH.start[this.hello || 'night'], sys: 1 })); }
   fine(k, v, text, why) { v = r1(v); this.fines.push({ k, v }); this.emit('fine', { k, v }); if (text) this.emit('msg', { from: 'סידור ינשוף', text, sys: 1, bad: 1 }); }
   offer(ride) {
     const { shops, doors } = this.places, S = shops.map(s => ({ s, d: Math.hypot(s.x - ride.x, s.z - ride.z) })).filter(q => q.d > 14 || shops.length < 3).sort((a, b) => a.d - b.d), shop = this.pick(S.slice(0, this.n ? 6 : 3)).s;
@@ -58,7 +58,7 @@ export class Shift {
     if (lied) this.after(2, () => { if (this.o === o && o.told !== o.code) { o.told = o.code; this.say('wrong', o.code); } }); else if (o.misses % 2 === 0) this.after(1.5, () => { if (this.o === o) this.say(AGAIN, o.told); }); return true;
   }
   complete() {
-    const o = this.o, tip = r1(o.tip * cl((o.food - 40) / 52, 0, 1) * cl(1 - o.late / 50, 0, 1)); let stars = 5; if (o.late > 0) stars--; if (o.late > 25) stars--; if (o.food < 80) stars--; if (o.food < 50) stars--; if (o.food < 25) stars--; stars = Math.max(1, stars);
+    const o = this.o, tip = r1(o.tip * (this.rainy > .25 ? 1.35 : 1) * cl((o.food - 40) / 52, 0, 1) * cl(1 - o.late / 50, 0, 1)); let stars = 5; if (o.late > 0) stars--; if (o.late > 25) stars--; if (o.food < 80) stars--; if (o.food < 50) stars--; if (o.food < 25) stars--; stars = Math.max(1, stars);
     const pay = r1(o.pay); this.base = r1(this.base + pay); this.late = r1(this.late + o.base - pay); this.tips = r1(this.tips + tip); const row = { shop: o.shop.name, street: o.door.street, no: o.door.no, pay, full: o.base, tip, stars, food: Math.round(o.food), late: Math.round(o.late) }; this.log.push(row); this.lastDoor = o.door;
     this.say(o.food < 60 ? 'bad' : o.late > 12 ? this.pick(LATE_DONE) : 'good'); this.o = null; this.next = 5.5; this.emit('done', row);
   }
