@@ -18,7 +18,7 @@ One shift is ten real minutes. Choose a whole day and night, right now, morning,
 ## Day, night and weather
 
 - **Sun:** follows the real sky over Hadera for today's date, so sunrise, sunset and shadow angles are right. Lamps and windows come on at dusk.
-- **Weather:** clear, clouds, drizzle, rain, thunderstorm, fog and sharav (desert dust). It changes by itself, or pick one under "מקשים ואיכות". **T** steps through them.
+- **Weather:** clear, clouds, drizzle, rain, thunderstorm, fog and sharav (desert dust). It changes by itself, or pick one under the settings. **T** steps through them.
 - **Roads:** rain soaks them within half a minute, the sun dries them slowly. Wet roads mirror the city and grip less, and customers tip more in the rain.
 - **"עכשיו בחדרה":** the present time and the actual forecast from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Only this option makes a network request, and it carries nothing but the town's coordinates. Without a connection the weather is invented and the game says so.
 
