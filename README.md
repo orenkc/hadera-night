@@ -6,7 +6,10 @@ A night-shift delivery rider on a scooter in Hadera, Israel. Three.js, WebGPU wi
 
 The map covers Eco Park and all of Beit Eliezer: 3.8 square kilometres, 58 km of streets, 2,461 buildings. Choose on the start screen which neighbourhood the shift starts in.
 
-One shift is ten real minutes. Choose a whole day and night, right now, morning, sunset or night. Take an order, collect it, deliver it, type the door code, get paid. The shift ends with a payslip.
+Take an order, collect it, deliver it, type the door code, get paid. There is no last shift: a day passes in ten real minutes, the next one follows, and the money is saved in the browser.
+
+- **Garage (orange on the map):** softer suspension, cheaper damage, a road computer that warns of cameras and cuts fines, tyres, engine, heated box. Three levels each.
+- **Courier office (green):** hire up to eight couriers. They ride the real street graph from shop to door, you meet them on the road, and they bring in money, a little even while the game is closed. They can be trained and given faster scooters.
 
 - **Late:** the payout drains every second after the deadline, and after 75 seconds the customer cancels.
 - **Food:** crashes, kerbs, slides, hard turns and hard braking spoil it. Its condition sets the tip.
@@ -100,6 +103,7 @@ There is gamepad support (triggers, stick, A to accept or enter the code), not y
 - `src/ui/touch.js`: thumbs. `public/textures/m`: phone-sized textures.
 - `src/render/uber.js`: one material for all hard surfaces, so a car is one draw call. `people.js`: pedestrians with baked vertex animation.
 - `src/game/signals.js`, `peds.js`, `police.js`, `autopilot.js`, `director.js`, `film.js`: city systems and cameras.
+- `src/game/business.js`: money, upgrades and couriers. `src/ui/shop.js`: their panels. `src/world/crew.js`: couriers on the road.
 - `src/world/roads.js`: street graph with one-way streets, routing.
 - `tools/map`, `tools/textures`, `tools/models`: the asset pipeline.
 
@@ -111,7 +115,8 @@ node tools/test/play.mjs shots/tmp
 
 Plays a full delivery in Chromium with real key presses, reading the code off the chat bubble, and saves screenshots. Add `--webgl` for the fallback, `--deliveries=3` for more.
 
-- `soak.mjs`: whole shifts at simulation speed. `live.mjs`: the normal real-time loop.
+- `business.mjs`, `career.mjs`: prices, couriers, days and saving, in numbers and in the page.
+- `soak.mjs`: ten-minute stretches at simulation speed. `live.mjs`: the normal real-time loop.
 - `moments.mjs`: slide, near miss, late payout, fall, audio levels, camera at every stop.
 - `ride.mjs`: controls and collisions. `shots.mjs`: fixed views.
 - `feel.mjs`, `traffic.mjs`, `city.mjs`, `law.mjs`: physics, traffic, city life and every police rule in plain Node.

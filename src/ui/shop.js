@@ -1,0 +1,18 @@
+// The garage, the courier office and the books. One panel, three faces.
+import { UPGRADES, CREW_MAX, hireCost } from '../game/business.js';
+const $ = id => document.getElementById(id), nis = v => (v < 0 ? '-' : '') + '₪' + Math.round(Math.abs(v)).toLocaleString('en'), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const TITLE = { garage: ['מוסך נוצה', 'שיפורים לקטנוע שלכם'], office: ['סניף השליחים', 'שליחים רוכבים ומרוויחים בשבילכם'], books: ['העסק שלי', ''] }, DO = { idle: 'מחכים להזמנה', shop: 'בדרך לאסוף', load: 'אוספים', door: 'בדרך ללקוח', hand: 'מוסרים' };
+export class ShopPanel {
+  constructor({ biz, wallet, paid, go, close }) { Object.assign(this, { biz, wallet, paid, go, close }); $('shopX').onclick = () => this.hide(); $('shopBody').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.up) this.buy(() => biz.buy(b.dataset.up, wallet())); else if (b.dataset.hire !== undefined) this.buy(() => biz.hire(wallet())); else if (b.dataset.go) { this.hide(true); go(b.dataset.go); } }; }
+  get open() { return !$('shop').hidden; }
+  buy(f) { const c = f(); if (!c) return; this.paid(c); this.draw(); }
+  show(kind) { this.kind = kind; $('shop').hidden = false; $('shopBody').scrollTop = 0; this.draw(); $('shopX').focus({ preventScroll: true }); }
+  hide(quiet) { if (!this.open) return; $('shop').hidden = true; if (!quiet) this.close(this.kind); }
+  draw() {
+    const { biz: B, kind } = this, w = this.wallet(), [t, s] = TITLE[kind], price = c => c === null ? '<b class="full">מלא</b>' : `<b dir="ltr">${nis(c)}</b>`, pips = l => `<i class="pips" aria-label="דרגה ${l} מתוך 3">${[0, 1, 2].map(i => `<em class="${i < l ? 'on' : ''}"></em>`).join('')}</i>`; $('shopT').textContent = t; $('shopS').textContent = s; $('shopW').textContent = nis(w);
+    const rows = at => Object.entries(UPGRADES).filter(([, u]) => u.at === at).map(([k, u]) => { const l = B.up[k], c = B.price(k); return `<div class="deal"><div><strong>${u.n}</strong>${pips(l)}<p>${c === null ? `${u.fx(l)}. הכי טוב שיש` : l ? `${u.fx(l)} ← ${u.fx(l + 1)}` : `${u.d}. ${u.fx(1)}`}</p></div><button data-up="${k}" ${c === null || w < c ? 'disabled' : ''} aria-label="${u.n}, ${c === null ? 'מלא' : nis(c)}">${price(c)}</button></div>`; }).join('');
+    const crew = B.crew.length ? `<ul class="crew">${B.crew.map(c => `<li><strong>${esc(c.n)}</strong><span>${DO[c.phase]}</span><b dir="ltr">${nis(c.sum)}</b></li>`).join('')}</ul>` : '', H = hireCost(B.crew.length), full = B.crew.length >= CREW_MAX;
+    $('shopBody').innerHTML = kind === 'garage' ? rows('garage') : kind === 'office' ? `<div class="deal hire"><div><strong>${full ? 'הצוות מלא' : 'שליח או שליחה חדשים'}</strong><p>${full ? `${CREW_MAX} שליחים ברחובות` : `יש לכם ${B.crew.length} מתוך ${CREW_MAX}. כל אחד יוצא למשלוחים לבד ומביא כסף`}</p></div><button data-hire ${full || w < H ? 'disabled' : ''}>${full ? '<b class="full">מלא</b>' : `<b dir="ltr">${nis(H)}</b>`}</button></div>${rows('office')}${crew}`
+      : `<div class="sums"><div><span>היום, משלוחים שלכם</span><b dir="ltr">${nis(B.today.mine + (this.live?.() || 0))}</b></div><div><span>היום, מהשליחים</span><b dir="ltr">${nis(B.today.crew)}</b></div><div><span>משלוחים עד עכשיו</span><b dir="ltr">${B.sum.orders + B.sum.crewOrders}</b></div><div><span>הושקע בעסק</span><b dir="ltr">${nis(B.sum.spent)}</b></div></div><div class="way"><button data-go="garage">לנווט למוסך</button><button data-go="office">לנווט לסניף השליחים</button></div>${crew || '<p class="none">עדיין אין שליחים. שוכרים בסניף השליחים, מסומן בירוק על המפה.</p>'}`;
+  }
+}

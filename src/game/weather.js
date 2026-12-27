@@ -10,8 +10,8 @@ export function sun(min, doy, off) {
   const y = sl * Math.sin(dec) + c * Math.cos(dec) * Math.cos(H), x = -Math.cos(dec) * Math.sin(H), n = Math.sin(dec) * c - Math.cos(dec) * Math.cos(H) * sl; return { x, y, z: -n, el: Math.asin(cl(y, -1, 1)) / D };
 }
 export function sunTimes(doy, off) { let r = 360, s = 1080, p = sun(0, doy, off).el; for (let m = 2; m < 1440; m += 2) { const e = sun(m, doy, off).el; if (p < -.8 && e >= -.8) r = m; if (p >= -.8 && e < -.8) s = m; p = e; } return [r, s]; }
-/** what kind of shift: where the clock starts and how long it runs */
-export function period(k, doy, off, now) { const [r, s] = sunTimes(doy, off), q = (v, n) => Math.round(v / n) * n; return k === 'now' ? [now, 240] : k === 'morning' ? [q(r - 20, 10), 240] : k === 'dusk' ? [q(s - 90, 10), 240] : k === 'night' ? [60, 240] : [600, 1440]; }
+/** the minute of the day behind each button */
+export function period(k, doy, off, now) { const [r, s] = sunTimes(doy, off), q = (v, n) => Math.round(v / n) * n; return [k === 'now' ? now : k === 'morning' ? q(r - 10, 10) : k === 'noon' ? 720 : k === 'dusk' ? q(s - 80, 10) : 1320]; }
 //            cover dark rain fog dust wind pass(sunlight let through)
 export const SKY = { clear: { cover: .08, dark: 0, rain: 0, fog: 0, dust: 0, wind: .35 }, fair: { cover: .42, dark: .05, rain: 0, fog: 0, dust: 0, wind: .5 }, cloudy: { cover: .82, dark: .35, rain: 0, fog: .05, dust: 0, wind: .6 }, drizzle: { cover: .86, dark: .4, rain: .3, fog: .12, dust: 0, wind: .5 }, rain: { cover: .95, dark: .65, rain: .75, fog: .16, dust: 0, wind: .9 }, storm: { cover: 1, dark: 1, rain: 1, fog: .22, dust: 0, wind: 1.6 }, fog: { cover: .5, dark: .1, rain: 0, fog: 1, dust: 0, wind: .12 }, sharav: { cover: .2, dark: 0, rain: 0, fog: 0, dust: 1, wind: 1.1 } };
 export const NAMES = { clear: 'בהיר', fair: 'מעונן חלקית', cloudy: 'מעונן', drizzle: 'טפטוף', rain: 'גשם', storm: 'סופת ברקים', fog: 'ערפל', sharav: 'שרב' };
