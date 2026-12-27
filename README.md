@@ -1,5 +1,7 @@
 # ינשוף: משלוחים בחדרה, ביום ובלילה
 
+**[Play / לשחק](https://orenkc.github.io/hadera-night/)**
+
 A night-shift delivery rider on a scooter in Hadera, Israel. Three.js, WebGPU with an automatic WebGL 2 fallback, Hebrew RTL interface, for phones and computers.
 
 The map covers Eco Park and all of Beit Eliezer: 3.8 square kilometres, 58 km of streets, 2,461 buildings. Choose on the start screen which neighbourhood the shift starts in.
