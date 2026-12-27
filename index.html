@@ -5,14 +5,14 @@
 <title>ינשוף: משמרת לילה בחדרה</title>
 <meta name="claude:search" content="A 3D browser game in Hebrew: ride a delivery scooter through a night-time neighbourhood in Hadera, Israel, just after rain. Realistic third-person open world with wet reflective asphalt, neon Hebrew signs, street lamps and haze, on a real street map. Accept orders, pick up food, keep it intact, survive wrong door codes and end the shift with a payslip. Works on phones with touch steering and pedals, and on computers with keyboard or gamepad.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2310163f'/><circle cx='11' cy='15' r='5' fill='%23c9f227'/><circle cx='21' cy='15' r='5' fill='%23c9f227'/></svg>">
-  <script type="module" crossorigin src="./assets/index-B6v6cju9.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-R7DInemE.css">
+  <script type="module" crossorigin src="./assets/index-DjwLUnLR.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Bve38I1J.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="תצוגת המשחק"></canvas>
 <div id="hud" hidden>
   <div id="street"><span id="streetName"></span><small id="hood">שכונת הפארק, חדרה</small></div>
-  <div id="clock"><b id="money" dir="ltr">₪0</b><small><span id="time" dir="ltr">01:00</span><span id="ends"> · נגמר ב־<span id="till" dir="ltr">05:00</span></span></small><small id="wx"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="wxi"/></svg><span id="wxt"></span></small><div id="delta" dir="ltr"></div></div>
+  <div id="clock"><b id="money" dir="ltr">₪0</b><small><span id="dayN">יום 1</span> · <span id="time" dir="ltr">10:00</span></small><small id="wx"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="wxi"/></svg><span id="wxt"></span></small><div id="delta" dir="ltr"></div></div>
   <div id="chat" aria-live="polite"></div>
   <div id="side">
     <div id="order" hidden>
@@ -29,25 +29,27 @@
   <div id="flash"></div><div id="shot"></div>
   <div id="speed"><svg viewBox="0 0 200 120" aria-hidden="true"><path id="arcBg" d="M16 108A86 86 0 0 1 184 108"/><path id="arc" d="M16 108A86 86 0 0 1 184 108" pathLength="100"/></svg><b id="kmh" dir="ltr">0</b><small>קמ״ש</small></div>
   <div id="toast" role="status"></div>
+  <button id="enter" hidden><kbd>E</kbd> <span id="enterT">להיכנס למוסך</span></button>
   <div id="touch"><div id="steer" aria-label="היגוי"><div id="track"><i id="knob"></i></div><span id="steerTip">גררו כדי לפנות</span></div>
     <button id="tSlide" aria-label="החלקה">החלקה</button><button id="tBrake" aria-label="בלם">בלם</button><button id="tGas" aria-label="גז">גז</button>
     <div id="tTop"><button id="tPause" aria-label="הפסקה"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div></div>
 </div>
 <section id="menu">
   <i class="bar top"></i><i class="bar bot"></i>
-  <div class="title"><svg class="mark" viewBox="-60 -60 120 130" aria-hidden="true"><path d="M-50-48Q0-18 50-48Q62 25 0 58Q-62 25-50-48Z"/><g class="eye"><circle cx="-22" cy="-3" r="18.500"/><circle cx="22" cy="-3" r="18.500"/><path d="M-6 13H6L0 28Z"/></g><g class="pupil"><circle cx="-27" cy="-6" r="13.500"/><circle cx="27" cy="-6" r="13.500"/></g></svg><h1>ינשוף</h1><p class="sub">משלוחים על קטנוע ברחובות חדרה</p>
+  <div class="title"><svg class="mark" viewBox="-60 -60 120 130" aria-hidden="true"><path d="M-50-48Q0-18 50-48Q62 25 0 58Q-62 25-50-48Z"/><g class="eye"><circle cx="-22" cy="-3" r="18.500"/><circle cx="22" cy="-3" r="18.500"/><path d="M-6 13H6L0 28Z"/></g><g class="pupil"><circle cx="-27" cy="-6" r="13.500"/><circle cx="27" cy="-6" r="13.500"/></g></svg><h1>ינשוף</h1><p class="sub" id="sub">משלוחים על קטנוע ברחובות חדרה</p>
     <div id="load"><i id="bar"></i></div><p id="loadMsg">טוען את הרחוב…</p>
-    <div id="acts"><button id="go" disabled>משחקים</button><button id="more" class="ghost" aria-expanded="false">הגדרות</button><button id="quit" class="ghost" hidden>מסיימים משמרת</button></div></div>
+    <div id="acts"><button id="go" disabled>משחקים</button><button id="biz" class="ghost" hidden>העסק שלי</button><button id="more" class="ghost" aria-expanded="false">הגדרות</button><button id="quit" class="ghost" hidden>יציאה</button></div></div>
   <div id="sheet" hidden role="dialog" aria-label="הגדרות"><header><h2>הגדרות</h2><button id="shut" class="ghost">חזרה</button></header>
-    <div class="set shiftOnly"><span>שעה</span><div id="when" role="group" aria-label="שעה"><button data-p="day">יום ולילה</button><button data-p="morning">בוקר</button><button data-p="dusk">שקיעה</button><button data-p="night">לילה</button><button data-p="now">עכשיו</button></div></div>
+    <div class="set"><span>שעה</span><div id="when" role="group" aria-label="שעה"><button data-p="morning">בוקר</button><button data-p="noon">צהריים</button><button data-p="dusk">שקיעה</button><button data-p="night">לילה</button><button data-p="now">כמו עכשיו בחדרה</button></div></div>
     <div class="set shiftOnly"><span>שכונה</span><div id="area" role="group" aria-label="שכונה"><button data-a="park">אקו פארק</button><button data-a="east">בית אליעזר</button></div></div>
     <div class="set"><span>מזג אוויר</span><div id="sky" role="radiogroup" aria-label="מזג אוויר"><label><input type="radio" name="sky" value="auto">משתנה</label><label><input type="radio" name="sky" value="clear">בהיר</label><label><input type="radio" name="sky" value="rain">גשם</label><label><input type="radio" name="sky" value="storm">סופה</label><label><input type="radio" name="sky" value="fog">ערפל</label><label><input type="radio" name="sky" value="sharav">שרב</label></div></div>
     <div class="set"><span>תמונה</span><div id="q" role="radiogroup" aria-label="איכות תמונה"><label><input type="radio" name="q" value="low">חסכונית</label><label><input type="radio" name="q" value="mid">רגילה</label><label><input type="radio" name="q" value="high">גבוהה</label></div></div>
     <div class="set" id="tools"><span>בנסיעה</span><div><button id="tCam" class="ghost">להחליף מצלמה</button><button id="tMute" class="ghost">להשתיק</button></div></div>
     <details><summary>איך משחקים</summary><p id="how">האגודל השמאלי מפנה: מניחים אותו בצד שמאל של המסך וגוררים. מימין גז, בלם והחלקה. להסתכל מסביב גוררים באמצע. במצלמת הקולנוע נגיעה מחליפה שוט ולחיצה ארוכה יוצאת.</p><dl id="keys"><div><dt><kbd>W</kbd><kbd>↑</kbd></dt><dd>גז</dd></div><div><dt><kbd>S</kbd><kbd>↓</kbd></dt><dd>בלם ורוורס</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>היגוי</dd></div><div><dt><kbd>רווח</kbd></dt><dd>בלם אחורי, להחלקה</dd></div><div><dt><kbd>E</kbd><kbd>X</kbd></dt><dd>לקחת או לוותר</dd></div><div><dt><kbd>0–9</kbd></dt><dd>קוד לדלת</dd></div><div><dt><kbd>עכבר</kbd></dt><dd>גררו כדי להסתכל</dd></div><div><dt><kbd>C</kbd></dt><dd>מצלמה</dd></div><div><dt><kbd>R</kbd></dt><dd>חזרה לכביש</dd></div><div><dt><kbd>M</kbd></dt><dd>השתקה</dd></div><div><dt><kbd>H</kbd></dt><dd>הסתרת תצוגה</dd></div><div><dt><kbd>V</kbd></dt><dd>מצלמת קולנוע</dd></div><div><dt><kbd>Esc</kbd></dt><dd>הפסקה</dd></div></dl></details>
-    <button id="filmGo" class="ghost" disabled>צילום סרטון 9:16</button><p id="credit">מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© תורמי OpenStreetMap</a>, דרך Overture Maps <span id="backend"></span></p></div>
+    <button id="filmGo" class="ghost" disabled>צילום סרטון 9:16</button> <button id="wipe" class="ghost">להתחיל את העסק מחדש</button><p id="credit">מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© תורמי OpenStreetMap</a>, דרך Overture Maps <span id="backend"></span></p></div>
 </section>
 <aside id="filmTip" hidden><b id="filmMsg">מצלמת קולנוע</b><p><kbd>B</kbd> השוט הבא</p><p><kbd>N</kbd> לנעול שוט</p><p><kbd>G</kbd> טייס אוטומטי או ידני</p><p><kbd>K</kbd> הקלטה</p><p><kbd>V</kbd> יציאה</p></aside>
+<section id="shop" hidden role="dialog" aria-labelledby="shopT"><div id="shopBox"><header><div><h2 id="shopT"></h2><small id="shopS"></small></div><b id="shopW" dir="ltr"></b><button id="shopX" class="ghost">חזרה</button></header><div id="shopBody"></div></div></section>
 <section id="slip" hidden><div id="paper"></div></section>
 </body>
 </html>
