@@ -18,9 +18,11 @@
     "@fontsource/suez-one": "^6.0.0",
     "@fontsource/varela-round": "^6.0.0",
     "opentype.js": "^2.0.2",
+    "peerjs": "^1.5.5",
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "peer": "^1.0.2",
     "vite": "^8.4.6"
   }
 }

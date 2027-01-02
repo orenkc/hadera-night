@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module'; import { createServer } from 'vite'; const { chromium } = createRequire(import.meta.url)('playwright');
+export async function serve() { const s = await createServer({ logLevel: 'silent', cacheDir: `node_modules/.vite-${process.pid}`, server: { port: 0, hmr: false } }); await s.listen(); return { url: s.resolvedUrls.local[0], close: () => s.close() }; }
+export const browser = () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+export async function page(b, url, o = {}) { const ctx = await b.newContext({ viewport: { width: o.w || 1280, height: o.h || 720 }, deviceScaleFactor: o.dpr || 1, hasTouch: !!o.touch, isMobile: !!o.touch }), p = await ctx.newPage(); p.log = []; p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') p.log.push(m.type() + ': ' + m.text().slice(0, 1500)); }); p.on('pageerror', e => p.log.push('pageerror: ' + String(e?.stack || e).slice(0, 1200))); await p.goto(url); return p; }
+// Machines without a graphics card draw a frame in seconds, so tests hold the drawing (?eco) and ask for single sharp pictures.
+export async function ready(p) { await p.waitForFunction(() => document.body.dataset.ready, null, { timeout: 60000 }); await p.evaluate(() => { G.hold = true; }); }
+export async function snap(p, path, scale = .8) { await p.evaluate(k => { G.view.scale = k; G.view.resize(); for (let i = 0; i < 2; i++) G.game.s ? G.game.frame(.016) : G.view.frame(.016, 1); if (G.game.s) { G.game.hud.refresh(); G.game.hud.map(); } }, scale); await p.screenshot({ path, timeout: 60000 }); }
+export const tap = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); if (!e) throw new Error('no ' + s); e.click(); }, sel);
+// run the match forward without drawing
+export const skip = (p, n) => p.evaluate(n => { const s = G.game.s; for (let i = 0; i < n; i++) { const c = s.pend; s.pend = []; s.step(c, true); } G.game.hud.refresh(); }, n);

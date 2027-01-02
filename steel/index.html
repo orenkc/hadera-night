@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>מאבן לפלדה</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="description" content="משחק אסטרטגיה בזמן אמת בדפדפן: מתקופת האבן ועד העידן המודרני, לבד או עם חברים בקישור הזמנה.">
+<meta name="claude:search" content="משחק אסטרטגיה מקורי בזמן אמת בעברית בשם מאבן לפלדה. בונים יישוב, אוספים משאבים, עוברים שבעה עידנים ונלחמים בתלת ממד ריאליסטי, לבד מול המחשב או עם חברים. Real-time strategy game, RTS, multiplayer, Hebrew.">
+<meta name="theme-color" content="#2b2822">
+<link rel="stylesheet" href="./src/ui/style.css">
+</head>
+<body>
+<canvas id="c"></canvas><div id="box" hidden></div>
+<div id="hud" hidden data-era="0">
+  <header><div id="res"></div><div id="clock"></div><nav><button data-a="chat" title="צ׳אט (Enter)" id="bchat"></button><button data-a="sound" title="צליל (M)" id="bsound"></button><button data-a="menu" title="תפריט (Esc)" id="bmenu"></button></nav></header>
+  <div id="todo"></div><div id="wonder"></div><div id="hold"></div><div id="log" aria-live="polite"></div>
+  <form id="chat" hidden><input id="chatin" maxlength="160" autocomplete="off" placeholder="הודעה לכולם"><button type="button" id="chatteam">לכולם</button></form>
+  <div id="side"></div>
+  <footer><div id="minibox"><canvas id="mini" width="220" height="220"></canvas></div><div id="info" hidden></div><div id="cards" hidden></div></footer>
+  <div id="tip" hidden></div>
+</div>
+<main id="front"><section id="title"><h1>מאבן לפלדה</h1><p>אסטרטגיה בזמן אמת, משבט קטן ועד צבא מודרני. לבד או עם חברים.</p><div id="load"><div><s></s></div><span>טוען…</span></div><div id="start" hidden></div></section><section id="lobby" hidden></section></main>
+<div id="modal" hidden><div role="dialog" aria-modal="true" id="dlg"></div></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
