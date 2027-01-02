@@ -25,7 +25,7 @@ Browsers connect to each other directly (WebRTC). The public PeerJS server only 
 | Ballistics | Arrows, boulders, shells and bombs fly in real time and can be dodged; artillery needs somebody to spot for it |
 | Aircraft | Planes carry a few bombs and go back to the airfield to rearm |
 | Day, night, weather | Everyone sees less at night and in rain; muskets suffer from wet powder; modern troops have night vision |
-| Economy | Woods thin out as they are cut, goods are carried by hand to the nearest store, market prices move |
+| Economy | Everything runs out: a tree holds 100 wood, a stone rock 450, a metal rock 520, an oil deposit 6,000, and a field must be sown again (40 wood) after 600 food. Each spot has room for a few people only: 2 at a tree, 3 at a bush, deer or field, 4 at a rock. Goods are carried by hand to the nearest store, market prices move |
 | Fire | A badly damaged building keeps burning until it is repaired |
 
 Win by destroying every enemy production building, or by holding a wonder for eight minutes.
@@ -34,7 +34,7 @@ There are no ships in this version: water is an obstacle with fords.
 
 ## Controls
 
-Left-drag selects, right-click orders, right-drag sets a line to form up on, `A` then click attacks on the way, `Ctrl+1-9` stores a group. The command card follows the left side of the keyboard by key position, so it works in a Hebrew layout. On a phone: drag to pan, pinch to zoom and turn, tap to select and to order. The help screen in the game has the rest.
+Left-drag selects, right-click orders, right-drag sets a line to form up on, `A` then click attacks on the way, `Ctrl+1-9` stores a group. The command card follows the left side of the keyboard by key position, so it works in a Hebrew layout. On a phone: drag to pan, pinch to zoom and turn, tap to select and to order. Names and amounts stand over the resources (`N` hides them). The help screen in the game has the rest.
 
 ## Code
 
