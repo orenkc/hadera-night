@@ -131,10 +131,10 @@ export const TECHS = Object.fromEntries([
 
 // what can be gathered
 export const NODE = [
-  { n: 'עץ', r: 1, a: 90, rate: .62 }, { n: 'שיחי פרי', r: 0, a: 160, rate: .72 }, { n: 'צבי', r: 0, a: 130, rate: .95 },
-  { n: 'מחצבת אבן', r: 2, a: 420, rate: .55 }, { n: 'עורק מתכת', r: 3, a: 460, rate: .55 }, { n: 'מאגר נפט', r: 4, a: 6000, rate: 0 },
+  { n: 'עץ', r: 1, a: 100, rate: .74 }, { n: 'שיחי פרי', r: 0, a: 180, rate: .84 }, { n: 'צבי', r: 0, a: 150, rate: 1.1 },
+  { n: 'מחצבת אבן', r: 2, a: 450, rate: .66 }, { n: 'עורק מתכת', r: 3, a: 520, rate: .68 }, { n: 'מאגר נפט', r: 4, a: 6000, rate: 0 },
 ];
-export const FARM_RATE = .58, OIL_RATE = 1.5, CARRY = 12, DAY = 12 * 60 * TPS;
+export const FARM_RATE = .7, OIL_RATE = 1.5, CARRY = 12, DAY = 12 * 60 * TPS;
 export const MAPS = [
   { id: 'river', n: 'עמק הנהר', d: 'נהר חוצה את המפה. המעברות הן צוואר הבקבוק.' }, { id: 'high', n: 'רכס הגבול', d: 'הרים ומעברים צרים. מי שלמעלה רואה ויורה רחוק יותר.' },
   { id: 'plain', n: 'מישורים', d: 'שטח פתוח, גן עדן לפרשים ולטנקים.' }, { id: 'coast', n: 'חוף ואגמים', d: 'ים מצד אחד, אגמים בפנים.' },

@@ -2,7 +2,9 @@ import { World } from '../sim/world.js';
 // One match. The host gives every command a tick number and sends the list on; everybody computes the same world from it.
 // A guest that drifts, joins late or comes back simply receives the host's whole state and goes on from there.
 const pack = async o => { const b = new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip')), u = new Uint8Array(await new Response(b).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
-const unpack = async s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); };
+const unpack = async s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); return scrub(JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text())); };
+// other people's machines send these: no text from outside may carry markup into the page
+export const scrub = o => { if (typeof o === 'string') return o.replace(/[<>&"'`]/g, ''); if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) if (typeof o[i] === 'string' || (o[i] && typeof o[i] === 'object')) o[i] = scrub(o[i]); return o; } if (o && typeof o === 'object') for (const k of Object.keys(o)) if (typeof o[k] === 'string' || (o[k] && typeof o[k] === 'object')) o[k] = scrub(o[k]); return o; };
 export { pack, unpack };
 const HASH = 50;
 export class Session {

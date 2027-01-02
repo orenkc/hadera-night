@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bakeClips } from '../models/rig.js';
-const base = new URL('steel/', new URL(import.meta.env?.BASE_URL || './', document.baseURI)).href;
+const base = new URL('./', document.baseURI).href; // the game's files lie beside its page
 async function strip(name, srgb, alpha, prog) { // tall strip of square layers -> array texture
   const r = await fetch(base + name); if (!r.ok) throw new Error(`${name} ${r.status}`); const im = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), w = im.width, n = Math.round(im.height / (alpha || w)), h = im.height / n; const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), cx = cv.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(w * h * n * 4);
   for (let i = 0; i < n; i++) { cx.clearRect(0, 0, w, h); cx.drawImage(im, 0, i * h, w, h, 0, 0, w, h); const d = cx.getImageData(0, 0, w, h).data; for (let y = 0; y < h; y++) data.set(d.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), (i * h + y) * w * 4); } im.close();

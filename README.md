@@ -1,5 +1,7 @@
 # ינשוף: משלוחים בחדרה, ביום ובלילה
 
+> The same site also holds a second, separate game: [מאבן לפלדה](steel/README.md), a real-time strategy game under `/steel/`.
+
 **[Play / לשחק](https://orenkc.github.io/hadera-night/)**
 
 A night-shift delivery rider on a scooter in Hadera, Israel. Three.js, WebGPU with an automatic WebGL 2 fallback, Hebrew RTL interface, for phones and computers.

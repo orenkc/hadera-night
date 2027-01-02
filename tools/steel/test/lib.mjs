@@ -7,4 +7,4 @@ export async function ready(p) { await p.waitForFunction(() => document.body.dat
 export async function snap(p, path, scale = .8) { await p.evaluate(k => { G.view.scale = k; G.view.resize(); for (let i = 0; i < 2; i++) G.game.s ? G.game.frame(.016) : G.view.frame(.016, 1); if (G.game.s) { G.game.hud.refresh(); G.game.hud.map(); } }, scale); await p.screenshot({ path, timeout: 60000 }); }
 export const tap = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); if (!e) throw new Error('no ' + s); e.click(); }, sel);
 // run the match forward without drawing
-export const skip = (p, n) => p.evaluate(n => { const s = G.game.s; for (let i = 0; i < n; i++) { const c = s.pend; s.pend = []; s.step(c, true); } G.game.hud.refresh(); }, n);
+export const skip = (p, n) => p.evaluate(n => { const s = G.game.s; for (let i = 0; i < n; i++) { const c = s.pend; s.pend = []; s.step(c, true); } G.view.ter.fog(s.w.vis[G.view.team], 1); G.game.hud.refresh(); }, n);

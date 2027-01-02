@@ -2,7 +2,7 @@
 // Shape: { host, send(to, msg), close(), onmsg(from, msg), onjoin(id), onleave(id), onerr(text) }. `to` is ignored by guests: they only talk to the host.
 const PREFIX = 'even-lepelada-1-', MAX = 11000;
 export const makeCode = () => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(6)); return [...r].map(x => a[x % a.length]).join(''); };
-class Framer { constructor() { this.part = new Map(); this.n = 0; } out(m, f) { const s = JSON.stringify(m); if (s.length <= MAX) return f(s); const id = Math.random().toString(36).slice(2, 8), n = Math.ceil(s.length / MAX); for (let i = 0; i < n; i++) f(`~${id}|${i}|${n}|` + s.slice(i * MAX, (i + 1) * MAX)); }
+class Framer { constructor(max = MAX) { this.part = new Map(); this.max = max; } out(m, f) { const s = JSON.stringify(m), MAX = this.max < 9000 && /[^\x00-\x7f]/.test(s) ? 1100 : this.max; if (s.length <= MAX) return f(s); const id = Math.random().toString(36).slice(2, 8), n = Math.ceil(s.length / MAX); for (let i = 0; i < n; i++) f(`~${id}|${i}|${n}|` + s.slice(i * MAX, (i + 1) * MAX)); }
   in(s, f) { if (typeof s !== 'string') return; if (s[0] !== '~') { let m; try { m = JSON.parse(s); } catch { return; } return m && typeof m === 'object' && f(m); } const h = s.match(/^~(\w+)\|(\d+)\|(\d+)\|/); if (!h || +h[3] > 2000) return; let p = this.part.get(h[1]); if (!p) { if (this.part.size > 8) this.part.clear(); this.part.set(h[1], p = []); } p[+h[2]] = s.slice(h[0].length); if (Object.keys(p).length === +h[3]) { this.part.delete(h[1]); let m; try { m = JSON.parse(p.join('')); } catch { return; } f(m); } } }
 const base = () => ({ onmsg() {}, onjoin() {}, onleave() {}, onerr() {} });
 
@@ -23,13 +23,14 @@ async function peerJoin(code) {
 }
 // shared by the room and the tab channel: a bus everybody hears, so messages carry sender and receiver
 function bus(code, host, post, listen, kind) {
-  const t = base(), me = host ? 'host' : Math.random().toString(36).slice(2, 10), fr = new Map(), seen = new Map(), out = new Framer(); let last = Date.now();
+  const t = base(), me = host ? 'host' : Math.random().toString(36).slice(2, 10), fr = new Map(), seen = new Map(), out = new Framer(kind === 'room' ? 2600 : MAX); let last = Date.now();
   listen(d => { if (!d || d.r !== code || d.f === me || (d.to !== me && !(d.to === '*' && !host))) return; if (!host && d.f !== 'host') return; last = Date.now(); if (host) { if (d.s === '!bye') { if (seen.delete(d.f)) t.onleave(d.f); return; } if (!seen.has(d.f)) { seen.set(d.f, 0); t.onjoin(d.f); } seen.set(d.f, Date.now()); } else if (d.s === '!bye') { t.onleave('host'); return; } if (d.s === '!') return; if (!fr.has(d.f)) fr.set(d.f, new Framer()); fr.get(d.f).in(d.s, m => t.onmsg(d.f, m)); });
   const say = (to, s) => post({ r: code, f: me, to, s }), iv = setInterval(() => { say(host ? '*' : 'host', '!'); const n = Date.now(); if (host) { for (const [id, a] of seen) if (n - a > 12000) { seen.delete(id); t.onleave(id); } } else if (n - last > 12000 && !t.dead) { last = n; t.onleave('host'); } }, 2500);
   return Object.assign(t, { host, code, kind, send(to, m) { out.out(m, s => say(host ? to || '*' : 'host', s)); }, kick() {}, close() { t.dead = true; clearInterval(iv); say(host ? '*' : 'host', '!bye'); } });
 }
 function tabs(code, host) { const ch = new BroadcastChannel('even-lepelada'); return bus(code, host, m => ch.postMessage(m), f => { ch.onmessage = e => f(e.data); }, 'tabs'); }
 let roomP; export const room = () => roomP ||= (async () => { try { return window.claude?.use ? await window.claude.use('room') : null; } catch { return null; } })();
-async function roomBus(code, host) { const r = await room(); if (!r) throw new Error('אין חדר משותף בדף הזה.'); return bus(code, host, m => { try { Promise.resolve(r.emit('m', m)).catch(() => {}); } catch {} }, f => r.on('m', (d, x) => f(d && d.r ? d : d?.data || x?.data)), 'room'); }
+async function roomBus(code, host) { const r = await room(); if (!r) throw new Error('אין חדר משותף בדף הזה.'); // the room takes about 40 small messages a second from each page, so they queue
+  const q = []; setInterval(() => { const m = q.shift(); if (m) Promise.resolve(r.emit('m', m)).catch(() => {}); }, 32); return bus(code, host, m => { q.push(m); }, f => r.on('m', x => f(x?.data)), 'room'); }
 export const inClaude = () => !!window.claude?.use;
 export async function open(code, host) { const m = new URLSearchParams(location.search).get('net'); if (m === 'tabs') return tabs(code, host); if (inClaude()) return roomBus(code, host); return host ? peerHost(code) : peerJoin(code); }
