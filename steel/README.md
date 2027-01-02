@@ -11,7 +11,8 @@ An original real-time strategy game for the browser, in Hebrew. Lead a settlemen
 Browsers connect to each other directly (WebRTC). The public PeerJS server only introduces them, and its relay is the fallback when a direct line is impossible. Strict company or school networks may still block it. To use your own server add `?peer=https://host/path` to the address (all players).
 
 - A player who drops out has 20 seconds to come back to the same seat (reload the page); then the computer takes over until they return.
-- If the host leaves, everybody else can continue alone against the computer.
+- The host may look at another app to send the invite: friends who open the link meanwhile wait and get in once the host is back. If the phone throws the host's page away, reopening it brings back the same lobby or match under the same code.
+- If the host is gone, the others keep trying to reconnect, or continue alone against the computer. A computer makes a steadier host than a phone.
 - A match against the computer is saved in the browser and can be continued.
 
 ## What makes it more realistic
@@ -49,6 +50,7 @@ npm run dev                          # then open /steel/
 node tools/steel/test/rules.mjs      # one staged check per rule
 node tools/steel/test/sim.mjs min=40 # two computer players, twice in parallel, must stay identical
 node tools/steel/test/net.mjs        # three browsers over WebRTC
+node tools/steel/test/lobby.mjs      # what phones do to a host: dropped lines, reloaded pages
 node tools/steel/test/public.mjs     # two browsers through the public introduction server
 node tools/steel/test/input.mjs mouse   # real mouse and keyboard; `touch` for a phone
 npm run build && node tools/steel/test/dist.mjs
