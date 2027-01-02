@@ -49,6 +49,8 @@ npm run dev                          # then open /steel/
 node tools/steel/test/rules.mjs      # one staged check per rule
 node tools/steel/test/sim.mjs min=40 # two computer players, twice in parallel, must stay identical
 node tools/steel/test/net.mjs        # three browsers over WebRTC
+node tools/steel/test/public.mjs     # two browsers through the public introduction server
+node tools/steel/test/input.mjs mouse   # real mouse and keyboard; `touch` for a phone
 npm run build && node tools/steel/test/dist.mjs
 node tools/steel/bake.mjs            # after changing a model
 ```
